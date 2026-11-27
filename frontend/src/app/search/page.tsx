@@ -9,13 +9,14 @@ import DatePicker from "react-datepicker";
 import "react-datepicker/dist/react-datepicker.css";
 import { ResultCard, STRONG_MATCH } from '@/components/ResultCard';
 import { api, RetrievalResult, RetrievalResultItem } from '@/services/api';
+import { NO_MATCH_COPY, displayableMatches, matchBasisNote } from '@/lib/matchResults';
 import PhotoDrop from '@/components/upload/PhotoDrop';
 import FinderContact from '@/components/FinderContact';
 import { B2Button, Eyebrow, SafeImg, SplitHeading, Viewfinder, prettyName, resolveImage, splitLocation } from '@/components/brand/primitives';
 
 const EASE = [0.16, 1, 0.3, 1] as const;
 const QUERY_ID = "b2-query-photo";
-type Filter = "All" | "Strong match" | "Possible match";
+type Filter = "All" | "Strong similarity" | "Possible match";
 
 function Field({ label, error, children, hint }: { label: string; error?: boolean; children: React.ReactNode; hint?: string }) {
   return (
@@ -37,7 +38,7 @@ function Score({ value, large = false }: { value: number; large?: boolean }) {
     <div className={`b2-vs__score ${large ? "b2-vs__score--lg" : ""}`}>
       <span className="b2-label">Similarity score</span>
       <span className="b2-num b2-vs__n">{value.toFixed(2)}</span>
-      <span className={`b2-tag ${strong ? "b2-tag--signal" : ""}`}>{strong ? "Strong match" : "Possible match"}</span>
+      <span className={`b2-tag ${strong ? "b2-tag--signal" : ""}`}>{strong ? "Strong similarity" : "Possible match"}</span>
     </div>
   );
 }
@@ -206,6 +207,7 @@ function SearchFlowContent() {
           text: description.trim() || undefined,
           top_k: 6,
           query_type: 'lost',  // a lost-item search only ever returns open FOUND reports
+          item_category: itemName.trim() || undefined,  // other kinds of item are never matches
           // where and when it was lost: compared with each found item's place and time
           location: location.trim() || undefined,
           event_at: date ? date.toISOString() : undefined,
@@ -254,11 +256,12 @@ function SearchFlowContent() {
     return () => { clearTimeout(t); io?.disconnect(); setTone(false); };
   }, [view]);
 
-  const items = useMemo(() => result?.results || [], [result]);
+  // The backend decides what is a match; this only drops malformed rows and keeps best-first order.
+  const items = useMemo(() => displayableMatches(result?.results), [result]);
   const top = items[0];
   const rest = useMemo(() => {
     const others = items.slice(1);
-    if (filter === "Strong match") return others.filter((i) => i.similarity_score > STRONG_MATCH);
+    if (filter === "Strong similarity") return others.filter((i) => i.similarity_score > STRONG_MATCH);
     if (filter === "Possible match") return others.filter((i) => !(i.similarity_score > STRONG_MATCH));
     return others;
   }, [items, filter]);
@@ -316,7 +319,7 @@ function SearchFlowContent() {
                     <span className="b2-label" style={{ color: 'var(--b2-mute)' }}>Optional</span>
                   </div>
                   <PhotoDrop value={image} onChange={setImage} tall variant="canvas" layoutId={QUERY_ID} label="Drop your photo here" hint="Drag it in, paste it, or browse your camera roll" />
-                  <p className="b2-find__note"><ShieldCheck size={15} />Your photo is only used to search. Found-item photos are blurred until ownership is verified.</p>
+                  <p className="b2-find__note"><ShieldCheck size={15} />Your photo is only used to search. Finders’ contact details stay private until they choose to share them.</p>
                 </div>
 
                 <form className="b2-find__form" onSubmit={(e) => { e.preventDefault(); handleSearch(); }} noValidate>
@@ -450,6 +453,7 @@ function SearchFlowContent() {
                           </button>
                           <figcaption>
                             <span className="b2-label">Top candidate · #01{topImg?.blurred ? " · blurred for privacy" : ""}</span>
+                            <span>{matchBasisNote(top)}</span>
                             <b style={{ textTransform: 'capitalize' }}>{prettyName(top.item_category)}</b>
                             <span>{topLoc?.place}{topLoc?.when ? ` · ${topLoc.when}` : ""}</span>
                           </figcaption>
@@ -477,9 +481,9 @@ function SearchFlowContent() {
                       </>
                     ) : (
                       <>
-                        <span className="b2-label">No matches yet</span>
-                        <h2 className="b2-display b2-d2">Your item hasn&rsquo;t been reported found yet.</h2>
-                        <p className="b2-body">Your lost report is saved. When someone files a found report that matches it, it will appear under My reports.</p>
+                        <span className="b2-label">{NO_MATCH_COPY.label}</span>
+                        <h2 className="b2-display b2-d2">{NO_MATCH_COPY.title}</h2>
+                        <p className="b2-body">{NO_MATCH_COPY.body} If someone files a found report that matches it, it will appear under My reports.</p>
                       </>
                     )}
                     <div className="flex flex-wrap gap-3 mt-4">
@@ -493,7 +497,7 @@ function SearchFlowContent() {
                   <div className="b2-container b2-results__bar">
                     <p className="b2-display b2-results__h">Other candidates</p>
                     <div className="b2-seg" role="tablist" aria-label="Filter candidates">
-                      {(["All", "Strong match", "Possible match"] as Filter[]).map((f) => (
+                      {(["All", "Strong similarity", "Possible match"] as Filter[]).map((f) => (
                         <button key={f} role="tab" aria-selected={filter === f} className="b2-seg__b" onClick={() => setFilter(f)}>
                           {filter === f && <motion.span layoutId="b2-seg" className="b2-seg__pill" transition={reduce ? { duration: 0 } : { type: "spring", stiffness: 420, damping: 36 }} />}
                           {f}

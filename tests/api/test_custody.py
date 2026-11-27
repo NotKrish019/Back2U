@@ -231,7 +231,7 @@ def test_campus_staff_cannot_moderate(client, people):
     assert client.patch(f"{API}/admin/candidates/match_x", headers=j["h"], json={"status": "accepted"}).status_code == 403
     db = SessionLocal()
     try:
-        assert db.query(models.Claim).filter(models.Claim.claim_id == cid).first().status == "pending"
+        assert db.query(models.Claim).filter(models.Claim.claim_id == cid).first().status == "pending_finder"
     finally:
         db.close()
 
@@ -330,6 +330,7 @@ def test_custody_visibility(client, people):
 
 
 # ----------------------------------------------------------------------------- regressions
+@pytest.mark.usefixtures("found_photo_blur_on")
 def test_found_photo_privacy_still_applies_to_campus_reports(client, people):
     j, other, mod = people["janitor"], people["other"], people["mod"]
     rid = _campus_report(client, j)

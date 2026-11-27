@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ArrowUpRight, Menu, X } from "lucide-react";
 import AccountMenu from "./AccountMenu";
+import NotificationBell from "./NotificationBell";
 import { Wordmark } from "./brand/primitives";
 import { BASE_NAV, roleNav } from "@/lib/custody";
 import { useViewerRoles } from "@/lib/useViewerRoles";
@@ -69,6 +70,7 @@ export default function Navigation() {
           </nav>
 
           <div className="b2-nav__right">
+            <NotificationBell />
             <AccountMenu />
             <button
               className="b2-nav__burger"

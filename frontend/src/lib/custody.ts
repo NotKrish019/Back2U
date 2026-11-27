@@ -114,6 +114,7 @@ export const BASE_NAV: NavItem[] = [
 export function roleNav(roles: ViewerRoles): NavItem[] {
   const extra: NavItem[] = [];
   if (roles.campusStaff || roles.moderator) extra.push({ label: 'Campus report', href: '/campus/report' });
+  if (roles.signedIn) extra.push({ label: 'Claims', href: '/claims' });
   if (roles.signedIn) extra.push({ label: 'Hand-overs', href: '/custody' });
   if (roles.moderator) extra.push({ label: 'Custody desk', href: '/staff/custody' });
   return extra;

@@ -9,6 +9,7 @@ import DatePicker from "react-datepicker";
 import { api, ReportCreate } from '@/services/api';
 import PhotoDrop from '@/components/upload/PhotoDrop';
 import { B2Button, SplitHeading } from '@/components/brand/primitives';
+import PotentialMatches from '@/components/PotentialMatches';
 
 const EASE = [0.16, 1, 0.3, 1] as const;
 
@@ -88,6 +89,7 @@ export default function ReportFlow({ type }: { type: 'lost' | 'found' }) {
 
   const [loading, setLoading] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [createdId, setCreatedId] = useState<string | null>(null);
   const [errors, setErrors] = useState<{ item?: string; location?: string; date?: string }>({});
   const [submitError, setSubmitError] = useState<{ msg: string; auth: boolean } | null>(null);
   const [drag, setDrag] = useState(false);
@@ -138,7 +140,7 @@ export default function ReportFlow({ type }: { type: 'lost' | 'found' }) {
         // structured where/when for context matching (the text above stays for display)
         attributes: { event_at: form.date?.toISOString(), place: form.location.trim() },
       };
-      await api.createReport(formData);
+      const created = await api.createReport(formData);
 
       if (type === 'lost') {
         // Hand the photo to /search so matching uses the image, not just the description.
@@ -148,6 +150,7 @@ export default function ReportFlow({ type }: { type: 'lost' | 'found' }) {
         const ctx = `&loc=${encodeURIComponent(form.location.trim())}&at=${encodeURIComponent(form.date?.toISOString() || '')}`;
         router.push(`/search?desc=${encodeURIComponent(form.item + ' ' + form.details)}${ctx}`);
       } else {
+        setCreatedId(created?.report_id ?? null);
         setSubmitted(true);
         window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
       }
@@ -192,7 +195,7 @@ export default function ReportFlow({ type }: { type: 'lost' | 'found' }) {
                 <span className="b2-rj-done__mark"><Check size={20} /></span>
                 <span className="b2-label">Report submitted</span>
                 <h2 className="b2-rj-done__t">Nice. <em>It&rsquo;s on the campus radar.</em></h2>
-                <p className="b2-rj__lead">Thanks for helping a campus item find its way home. We&rsquo;ll keep you posted if someone recognises it.</p>
+                <p className="b2-rj__lead">Thanks for helping a campus item find its way home. Below are any lost-item reports it may match; you can come back to them any time from My reports.</p>
                 <div className="flex flex-wrap gap-3 mt-3">
                   <B2Button href="/reports" size="lg" icon={<ArrowRight size={18} />}>View my reports</B2Button>
                   {type === 'found' && <B2Button href="/custody" size="lg" variant="ghost">Track hand-over</B2Button>}
@@ -319,6 +322,9 @@ export default function ReportFlow({ type }: { type: 'lost' | 'found' }) {
             </motion.form>
           )}
         </AnimatePresence>
+        {/* The finder sees which open lost reports this found item may match (persisted: recomputed
+            from the saved report, also reachable from My reports). */}
+        {submitted && type === 'found' && createdId && <PotentialMatches reportId={createdId} reportType="found" />}
       </div>
     </div>
   );

@@ -5,6 +5,7 @@
  * proportions. Visual states mirror real UI state only: empty / drag / loaded / handing (navigating to /search).
  */
 import * as THREE from "three";
+import { compileSafely } from "@/lib/safeCompile";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { hasWebGL } from "@/lib/webgl";
@@ -235,7 +236,7 @@ export function createPortalScene(opts: {
   resize();
   // Compile off the main thread (KHR_parallel_shader_compile), then draw the first frame.
   const onCompiled = () => { if (disposed) return; ready = true; if (!running) renderOnce(); };
-  renderer.compileAsync(scene, camera).then(onCompiled, onCompiled);
+  compileSafely(renderer, scene, camera, () => disposed).then(onCompiled);
 
   return {
     setState: (s) => { state = s; if (!running) renderOnce(); },

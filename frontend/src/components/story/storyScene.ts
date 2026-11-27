@@ -11,6 +11,7 @@
  * Everything here is illustration. No model output is shown or implied.
  */
 import * as THREE from "three";
+import { compileSafely } from "@/lib/safeCompile";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
@@ -367,7 +368,7 @@ export function createStoryScene({ canvas, container, compact, reducedMotion, on
       renderer.compile(o, camera, scene);
       renderer.setRenderTarget(prev);
     } catch { /* fall back to compiling at first draw */ }
-    return renderer.compileAsync(o, camera, scene).catch(() => o);
+    return compileSafely(renderer, o, camera, () => disposed, scene).then(() => o);
   };
   const load = (file: string, name: string) =>
     loader.loadAsync(`/models/${file}`).then(async (g) => {

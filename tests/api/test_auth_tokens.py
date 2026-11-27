@@ -138,6 +138,7 @@ def test_staff_endpoints_need_a_token_and_the_staff_role(client, staff_and_found
     assert c.get(f"{API}/admin/overview", headers=_bearer(staff)).status_code == 200
 
 
+@pytest.mark.usefixtures("found_photo_blur_on")
 def test_forged_token_gets_the_anonymous_blurred_photo(client, staff_and_found):
     c = client
     url = f"{API}/reports/{staff_and_found['found']}"
@@ -199,13 +200,13 @@ def test_claim_validation_messages_through_real_auth(client, claim_world):
     assert r.status_code == 409 and r.json()["detail"]["message"] == "This item has already been returned or closed."
 
     ok = _claim(client, w["claimant"], w["open"])
-    assert ok.status_code == 201 and ok.json()["status"] == "pending"
+    assert ok.status_code == 201 and ok.json()["status"] == "pending_finder"   # sent to the finder first
     r = _claim(client, w["claimant"], w["open"])
     assert r.status_code == 409 and r.json()["detail"]["message"] == "You already have a claim for this report."
 
     # the claimant sees their own claim status (what the compare page shows)
     mine = client.get(f"{API}/claims", headers=_bearer(_signed(_claims(w["claimant"])))).json()
-    assert [(c["report_id"], c["status"]) for c in mine] == [(w["open"], "pending")]
+    assert [(c["report_id"], c["status"]) for c in mine] == [(w["open"], "pending_finder")]
     # and nobody else's
     assert client.get(f"{API}/claims", headers=_bearer(_signed(_claims(w["finder"])))).json() == []
 
@@ -221,9 +222,59 @@ def test_normal_user_cannot_decide_claims(client, claim_world):
                      headers=_bearer(_unsigned(_claims(w["claimant"]))))
     assert r.status_code == 401
     mine = client.get(f"{API}/claims", headers=_bearer(_signed(_claims(w["claimant"])))).json()
-    assert mine[0]["status"] == "pending"
+    assert mine[0]["status"] == "pending_finder"
     db = SessionLocal()
     try:
         assert db.query(models.Report).filter(models.Report.report_id == w["open"]).one().status == "open"
     finally:
         db.close()
+
+
+# --- The compare page's report lookup (GET /reports/{id}) and claim-status lookup (GET /claims) ---
+
+@pytest.mark.usefixtures("found_photo_blur_on")
+def test_compare_lookup_returns_the_requested_report_for_signed_in_viewers(client, claim_world):
+    """The id in /item/<id>/compare is the id the backend returns; each report keeps its own data."""
+    claimant = _bearer(_signed(_claims(claim_world["claimant"])))
+    for rid, status in ((claim_world["open"], "open"), (claim_world["closed"], "resolved")):
+        r = client.get(f"{API}/reports/{rid}", headers=claimant)
+        assert r.status_code == 200, rid
+        body = r.json()
+        assert body["report_id"] == rid and body["status"] == status
+        # unrelated signed-in user: blurred derivative only, no finder contact
+        assert body["image_blurred"] is True and body["image_reference"].startswith("BLURRED_")
+        assert body["finder_email"] is None and body["viewer_lost_report_id"] is None
+    finder = client.get(f"{API}/reports/{claim_world['open']}",
+                        headers=_bearer(_signed(_claims(claim_world["finder"])))).json()
+    assert finder["image_blurred"] is False and finder["image_reference"] == PNG
+
+
+def test_compare_lookup_missing_report_is_a_structured_404(client, claim_world):
+    claimant = _bearer(_signed(_claims(claim_world["claimant"])))
+    for headers in ({}, claimant):
+        r = client.get(f"{API}/reports/rep_does_not_exist", headers=headers)
+        assert r.status_code == 404
+        assert r.json()["detail"]["code"] == "REPORT_NOT_FOUND"
+
+
+@pytest.mark.usefixtures("found_photo_blur_on")
+def test_compare_lookup_with_expired_session_is_anonymous_not_an_error(client, claim_world):
+    """An expired/invalid token never turns an existing report into 401/404: it is served blurred."""
+    expired = _bearer(_signed(_claims(claim_world["finder"], iat=int(time.time()) - 7200,
+                                      exp=int(time.time()) - 3600)))
+    r = client.get(f"{API}/reports/{claim_world['open']}", headers=expired)
+    assert r.status_code == 200
+    assert r.json()["image_blurred"] is True
+
+
+def test_claim_from_compare_page_is_visible_to_its_claim_status_lookup(client, claim_world):
+    created = _claim(client, claim_world["claimant"], claim_world["open"])
+    assert created.status_code in (200, 201), created.text
+    claim = created.json()
+    assert claim["report_id"] == claim_world["open"] and claim["status"] == "pending_finder"
+    mine = client.get(f"{API}/claims", headers=_bearer(_signed(_claims(claim_world["claimant"]))))
+    assert mine.status_code == 200
+    assert [c["claim_id"] for c in mine.json() if c["report_id"] == claim_world["open"]] == [claim["claim_id"]]
+    # the finder's own claim list does not contain it
+    other = client.get(f"{API}/claims", headers=_bearer(_signed(_claims(claim_world["finder"])))).json()
+    assert all(c["claim_id"] != claim["claim_id"] for c in other)

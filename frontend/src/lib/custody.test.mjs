@@ -17,11 +17,11 @@ const to = (actions) => actions.map((a) => a.to).sort();
 test('role-aware navigation: extra links only for the matching role', () => {
   assert.deepEqual(roleNav(NO_ROLES), []);
   const student = { signedIn: true, moderator: false, campusStaff: false };
-  assert.deepEqual(roleNav(student).map((i) => i.href), ['/custody']);
+  assert.deepEqual(roleNav(student).map((i) => i.href), ['/claims', '/custody']);
   const janitor = { signedIn: true, moderator: false, campusStaff: true };
-  assert.deepEqual(roleNav(janitor).map((i) => i.href), ['/campus/report', '/custody']);
+  assert.deepEqual(roleNav(janitor).map((i) => i.href), ['/campus/report', '/claims', '/custody']);
   const mod = { signedIn: true, moderator: true, campusStaff: false };
-  assert.deepEqual(roleNav(mod).map((i) => i.href), ['/campus/report', '/custody', '/staff/custody']);
+  assert.deepEqual(roleNav(mod).map((i) => i.href), ['/campus/report', '/claims', '/custody', '/staff/custody']);
   assert.ok(!roleNav(janitor).some((i) => i.href.startsWith('/staff')), 'campus staff never get staff links');
   assert.equal(BASE_NAV.length, 5);
 });

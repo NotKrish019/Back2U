@@ -1,9 +1,13 @@
 import base64
 import io
+import logging
+import math
 from typing import Optional, Union
 
 from src.api.config import settings
 from src.api.schemas import RetrievalQuery, RetrievalResult, RetrievalResultItem
+
+log = logging.getLogger(__name__)
 
 UNKNOWN_MODEL_VERSION = "unknown"
 
@@ -185,13 +189,21 @@ class RealRetrievalService(RetrievalService):
             raise RuntimeError(f"Failed to communicate with ML Service: {str(e)}")
 
         self._remember_version(ml_data)
-        results = [
-            RetrievalResultItem(item_instance_id=res["item_instance_id"],
-                                similarity_score=round(res["similarity_score"], 4), rank=res["rank"],
-                                decision=res.get("decision"), visual_score=res.get("visual_score"),
-                                text_score=res.get("text_score"))
-            for res in ml_data.get("results", [])
-        ]
+        results = []
+        for res in ml_data.get("results", []):
+            # One malformed row (missing / non-numeric score) is dropped, not turned into a 0
+            # and not allowed to fail the whole search. The backend re-validates every score.
+            try:
+                score = float(res["similarity_score"])
+                if not math.isfinite(score):
+                    continue
+                results.append(RetrievalResultItem(
+                    item_instance_id=res["item_instance_id"], similarity_score=round(score, 4),
+                    rank=res["rank"], decision=res.get("decision"),
+                    visual_score=res.get("visual_score"), text_score=res.get("text_score")))
+            except (KeyError, TypeError, ValueError):
+                log.warning("Dropping malformed ML result row")
+                continue
         return RetrievalResult(model_version=ml_data.get("model_version", UNKNOWN_MODEL_VERSION),
                                results=results, status=ml_data.get("status", "OK"),
                                mode=ml_data.get("mode"), perception=ml_data.get("perception"))

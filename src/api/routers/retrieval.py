@@ -8,6 +8,7 @@ from src.api.services.retrieval_service import (QueryRejected, RetrievalService,
                                                 RealRetrievalService)
 from src.api.services import context_match, description_match, matching
 from src.api.services.privacy import finder_contact, image_for_viewer
+from src.api.config import settings
 from src.api.database import get_db
 from src.api.auth import get_optional_user
 from src.api.models import User
@@ -64,6 +65,8 @@ def search(
 
 def run_search(query: RetrievalQuery, service: RetrievalService, db: Session,
                viewer: Optional[User] = None) -> RetrievalResult:
+    # Every open report of the opposite type is ranked; the typed category is applied afterwards
+    # (matching.evaluate_candidate), so a mislabelled report is never dropped before ranking.
     targets = matching.eligible_targets(db, query.query_type, exclude_report_id=query.exclude_report_id)
     if not targets:
         version = service.model_version
@@ -92,7 +95,9 @@ def run_search(query: RetrievalQuery, service: RetrievalService, db: Session,
                     "(laptops, phones, wallets, earphones, headphones, keys, books). "
                     "Please file a report with a description so staff can help.")
 
-    perception_decision = (ml_result.perception or {}).get("decision")
+    # Declared kind plus what the open-set gate recognised (only when it is SUPPORTED).
+    query_cats = matching.query_categories(query.item_category, ml_result.perception)
+    min_score = matching.display_min_score()
     fuse_desc = description_match.fusion_enabled()
     # Where and when the item was lost / found (location + time context).
     query_ctx = context_match.context_of(query.location, None, None, query.event_at) \
@@ -103,17 +108,22 @@ def run_search(query: RetrievalQuery, service: RetrievalService, db: Session,
         # Defence in depth: re-check against the live DB row, never trust the ML side alone.
         if not matching.is_eligible_target(report, query.query_type, query.exclude_report_id):
             continue
-        # The image models recognise the kind of item; the descriptions identify the item;
-        # the place and time say whether the circumstances fit.
-        desc = description_match.compare(query.text, report.description) if fuse_desc else None
-        score = description_match.fuse(item.similarity_score, desc)
         ctx = (context_match.compare_query(query.query_type, query_ctx, context_match.report_context(report))
                if query_ctx is not None and not query_ctx.empty else None)
-        score = context_match.fuse(score, ctx)
-        decision = (description_match.decide(score, item.decision, perception_decision,
-                                             query_mode=ml_result.mode)
-                    if (desc is not None or (ctx is not None and ctx.logit != 0)) else item.decision)
-        image_ref, blurred = image_for_viewer(report, viewer, db)
+        # Image recognises the kind of item, descriptions identify the item, place/time check the
+        # circumstances; category, score validity and the reject line decide what is shown.
+        v = matching.evaluate_candidate(
+            image_score=item.similarity_score, ml_decision=item.decision, query_mode=ml_result.mode,
+            perception=ml_result.perception, query_cats=query_cats,
+            target_category=report.item_category, query_text=query.text,
+            target_text=report.description, context=ctx, fuse_text=fuse_desc, min_score=min_score)
+        if not v.shown:
+            continue
+        desc, score, decision = v.description, v.score, v.decision
+        if viewer is not None and settings.MATCH_RESULTS_ORIGINAL_PHOTOS:
+            image_ref, blurred = report.image_reference, False   # unblurred in match results
+        else:
+            image_ref, blurred = image_for_viewer(report, viewer, db)
         contact = finder_contact(report, viewer, db) or {}
         enriched.append(RetrievalResultItem(
             finder_email=contact.get("email"),
@@ -127,6 +137,10 @@ def run_search(query: RetrievalQuery, service: RetrievalService, db: Session,
             context_adjustment=ctx.logit if ctx else None,
             rank=len(enriched) + 1,
             decision=decision,
+            match_basis=v.basis,
+            category_check=v.category,
+            suggestion_score=v.suggest_score,
+            suggestion_decision=v.suggest_decision,
             visual_score=item.visual_score,
             text_score=item.text_score,
             report_id=report.report_id,

@@ -43,7 +43,7 @@ test('raw or malformed server output is never shown', () => {
 });
 
 test('claim statuses map to clear copy', () => {
-  assert.equal(claimStatusCopy('pending').label, 'Claim pending review');
+  assert.equal(claimStatusCopy('pending').label, 'Claim pending staff review');   // staff-first (legacy) claims
   assert.equal(claimStatusCopy('approved').tone, 'ok');
   assert.equal(claimStatusCopy('denied').canClaimAgain, true);
   assert.equal(claimStatusCopy('pending').canClaimAgain, false);

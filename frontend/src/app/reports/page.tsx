@@ -17,10 +17,15 @@ export default function MyReportsPage() {
   useEffect(() => {
     const fetchReports = async () => {
       try {
-        const data = await api.getUserReports();
+        const [data, incoming] = await Promise.all([api.getUserReports(), api.getIncomingClaims().catch(() => [])]);
+        // Ownership claims waiting for ME (the finder) per found report; separate from match suggestions.
+        const toReview: Record<string, number> = {};
+        for (const c of incoming) if (c.can_decide || c.needs_contact) toReview[c.report_id] = (toReview[c.report_id] || 0) + 1;
         const formatted = data.map((r: ReportOut) => {
-          let badge = r.status === 'resolved' ? 'RESOLVED' : (r.match_count > 0 ? `${r.match_count} MATCH${r.match_count > 1 ? 'ES' : ''}` : (r.report_type === 'lost' ? 'NO MATCH YET' : 'HELD'));
-          let badgeColor = r.status === 'resolved' ? 'bg-[#98FF98]' : (r.match_count > 0 ? 'bg-[#98FF98]' : (r.report_type === 'lost' ? 'bg-[#FF3E72] text-white' : 'bg-[#FFD700]'));
+          const claims = toReview[r.report_id] || 0;
+          // match_count = staff suggestions only; potential matches are on "View potential matches".
+          let badge = r.status === 'resolved' ? 'RESOLVED' : claims > 0 ? `${claims} CLAIM${claims > 1 ? 'S' : ''} TO REVIEW` : (r.match_count > 0 ? `${r.match_count} FLAGGED FOR STAFF` : (r.report_type === 'lost' ? 'OPEN' : 'HELD'));
+          let badgeColor = r.status === 'resolved' ? 'bg-[#98FF98]' : claims > 0 ? 'bg-[#FF3E72] text-white' : (r.match_count > 0 ? 'bg-[#98FF98]' : (r.report_type === 'lost' ? 'bg-[#FF3E72] text-white' : 'bg-[#FFD700]'));
           
           return {
             id: r.report_id,
@@ -34,7 +39,8 @@ export default function MyReportsPage() {
             status: r.status.toUpperCase(),
             statusColor: r.status === 'resolved' ? 'text-green-600' : 'text-[#FF3E72]',
             image: r.image_reference ? (r.image_reference.match(/^(http|blob:|data:)/) ? r.image_reference : `http://127.0.0.1:8000${r.image_reference.startsWith('/') ? '' : '/'}${r.image_reference}`) : null,
-            matchCount: r.match_count || 0
+            matchCount: r.match_count || 0,
+            claimsToReview: claims,
           };
         });
         setReports(formatted);
@@ -236,18 +242,20 @@ export default function MyReportsPage() {
                         <button className="px-5 py-2.5 bg-surface-sand text-retro-charcoal border-2 border-retro-border font-bold text-[12px] uppercase tracking-widest shadow-[2px_2px_0px_#1A1A1A] hover:bg-surface-warm-grey transition-colors cursor-pointer">
                           Edit Report
                         </button>
-                        {report.matchCount > 0 ? (
-                          <button 
-                            className="px-5 py-2.5 bg-[#98FF98] text-black border-2 border-retro-border font-bold text-[12px] uppercase tracking-widest shadow-[2px_2px_0px_#1A1A1A] hover:-translate-y-0.5 transition-transform cursor-pointer"
-                            onClick={() => router.push(`/matches?report_id=${report.id}`)}
+                        {report.claimsToReview > 0 && (
+                          <button
+                            className="px-5 py-2.5 bg-[#FF3E72] text-white border-2 border-retro-border font-bold text-[12px] uppercase tracking-widest shadow-[2px_2px_0px_#1A1A1A] hover:-translate-y-0.5 transition-transform cursor-pointer"
+                            onClick={() => router.push('/claims')}
                           >
-                            View Matches
-                          </button>
-                        ) : (
-                          <button className="px-5 py-2.5 bg-hot-pink text-white border-2 border-retro-border font-bold text-[12px] uppercase tracking-widest shadow-[2px_2px_0px_#1A1A1A] hover:-translate-y-0.5 transition-transform cursor-pointer">
-                            Take Action
+                            Review claims ({report.claimsToReview})
                           </button>
                         )}
+                        <button
+                          className="px-5 py-2.5 bg-[#98FF98] text-black border-2 border-retro-border font-bold text-[12px] uppercase tracking-widest shadow-[2px_2px_0px_#1A1A1A] hover:-translate-y-0.5 transition-transform cursor-pointer"
+                          onClick={() => router.push(`/matches?report_id=${report.id}`)}
+                        >
+                          View potential matches
+                        </button>
                       </div>
                     </div>
                   </div>

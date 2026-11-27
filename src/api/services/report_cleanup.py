@@ -23,7 +23,19 @@ def purge_report(db: Session, report: models.Report) -> None:
     db.query(models.CandidateMatch).filter(
         or_(models.CandidateMatch.lost_report_id == rid, models.CandidateMatch.found_report_id == rid)
     ).delete(synchronize_session=False)
+    claim_ids = db.query(models.Claim.claim_id).filter(
+        or_(models.Claim.report_id == rid, models.Claim.lost_report_id == rid))
+    db.query(models.ClaimEvent).filter(models.ClaimEvent.claim_id.in_(claim_ids)).delete(synchronize_session=False)
+    db.query(models.ClaimContact).filter(models.ClaimContact.claim_id.in_(claim_ids)).delete(synchronize_session=False)
+    # a claim that only pointed at this report as the claimant's lost report keeps existing
+    db.query(models.Claim).filter(models.Claim.lost_report_id == rid, models.Claim.report_id != rid).update(
+        {"lost_report_id": None}, synchronize_session=False)
     db.query(models.Claim).filter(models.Claim.report_id == rid).delete(synchronize_session=False)
+    db.query(models.ReportReminder).filter(models.ReportReminder.report_id == rid).delete(synchronize_session=False)
+    db.query(models.Notification).filter(models.Notification.report_id == rid).delete(synchronize_session=False)
+    db.query(models.EmailOutbox).filter(models.EmailOutbox.report_id == rid,
+                                        models.EmailOutbox.status.in_(("queued", "sending"))).update(
+        {"status": "cancelled"}, synchronize_session=False)
     db.query(models.ReportEmbedding).filter(models.ReportEmbedding.report_id == rid).delete(synchronize_session=False)
     from src.api.services.custody import schema_ready
     if schema_ready(db):  # Milestone 2 tables (absent on a database that has not been migrated)

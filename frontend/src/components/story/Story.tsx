@@ -26,25 +26,6 @@ const STAGES = [
   { k: "Potential recovery", t: "A person confirms it’s yours.", d: "You open the candidates, claim the right one, and campus staff verify ownership before handover." },
 ];
 
-/** Fallback still for devices without WebGL: the existing object renders. */
-function FallbackStill() {
-  const tiles = [
-    { src: "/icons/headphones.jpg", cls: "left-[46%] top-[10%] w-[20%]" },
-    { src: "/icons/phone.jpg", cls: "left-[62%] top-[34%] w-[22%]" },
-    { src: "/icons/keys.jpg", cls: "left-[80%] top-[8%] w-[16%]" },
-    { src: "/icons/wallet.jpg", cls: "left-[78%] top-[60%] w-[18%]" },
-    { src: "/icons/bottle.jpg", cls: "left-[50%] top-[58%] w-[16%]" },
-  ];
-  return (
-    <div className="absolute inset-0 pointer-events-none" aria-hidden="true">
-      {tiles.map((t) => (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img key={t.src} src={t.src} alt="" className={`absolute aspect-square object-cover rounded-[10px] mix-blend-multiply ${t.cls}`} />
-      ))}
-    </div>
-  );
-}
-
 export default function Story() {
   const sectionRef = useRef<HTMLElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -55,7 +36,7 @@ export default function Story() {
   const scanRef = useRef<HTMLDivElement>(null);
   const scanLabelRef = useRef<HTMLSpanElement>(null);
   const cloudLabelRef = useRef<HTMLDivElement>(null);
-  const [mode, setMode] = useState<"loading" | "3d" | "fallback">("loading");
+  const [mode, setMode] = useState<"loading" | "3d" | "unavailable">("loading");
   const [loadPct, setLoadPct] = useState(0);
   // chapter I (hero): identification indicator + catalogue index, driven by the scene each frame
   const idRef = useRef<HTMLDivElement>(null);
@@ -248,23 +229,30 @@ export default function Story() {
 
     (async () => {
       const mod = await import("./storyScene");
-      if (cancelled) return;
-      if (!mod.webglAvailable()) { setMode("fallback"); return; }
-      try {
-        handle = mod.createStoryScene({
-          canvas,
-          container: stage,
-          compact: window.innerWidth < 768,
-          reducedMotion: reduce,
-          onLoad: (f) => setLoadPct(Math.round(f * 100)),
-          onFrame,
-        });
-        handleRef.current = handle;
-        setMode("3d");
-        handle.setActive(visible && !document.hidden);
-      } catch {
-        setMode("fallback");
+      // Always start the 3D hero; there is no static stand-in. Creating the WebGL context can fail
+      // briefly right after a client-side navigation (e.g. from /login) while the previous page's
+      // contexts are still being released, so retry a few times before giving up.
+      for (let attempt = 0; attempt < 5; attempt++) {
+        if (attempt) await new Promise((r) => setTimeout(r, 300 * attempt));
+        if (cancelled) return;
+        try {
+          handle = mod.createStoryScene({
+            canvas,
+            container: stage,
+            compact: window.innerWidth < 768,
+            reducedMotion: reduce,
+            onLoad: (f) => setLoadPct(Math.round(f * 100)),
+            onFrame,
+          });
+          handleRef.current = handle;
+          setMode("3d");
+          handle.setActive(visible && !document.hidden);
+          return;
+        } catch (err) {
+          console.warn(`3D hero could not start (attempt ${attempt + 1})`, err);
+        }
       }
+      if (!cancelled) setMode("unavailable"); // no WebGL at all: the headline and buttons still work
     })();
 
     // Only render while the story is on screen and the tab is visible.
@@ -326,7 +314,6 @@ export default function Story() {
 
         {/* ── I · Object universe */}
         <div className="b2-chapter b2-s1 b2-h1x">
-          {mode === "fallback" && <FallbackStill />}
 
           {/* identification indicator — follows the object in focus (illustration, not a model result) */}
           <div ref={idRef} className="b2-h1x-id" data-on="false" aria-hidden="true">
@@ -370,7 +357,7 @@ export default function Story() {
               ))}
             </div>
             <span className="b2-label b2-s1-cue b2-h1x__cue">
-              {mode !== "fallback" && loadPct < 100 ? <span className="b2-num" aria-live="polite">Loading objects {loadPct}%</span> : <><ArrowDown size={13} /> Scroll</>}
+              {mode !== "unavailable" && loadPct < 100 ? <span className="b2-num" aria-live="polite">Loading objects {loadPct}%</span> : <><ArrowDown size={13} /> Scroll</>}
             </span>
           </div>
         </div>

@@ -344,6 +344,8 @@ export const CloudShader = ({
       gl.deleteProgram(program);
       gl.deleteShader(vert);
       gl.deleteShader(frag);
+      // release the GPU context now (not at garbage collection) so the next page's 3D scene gets one
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
     };
   }, []);
 

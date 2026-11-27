@@ -90,7 +90,28 @@ def insert_report(db: Session, report: schemas.ReportCreate, user: models.User) 
     )
     db.add(db_report)
     db.flush()
+    if db_report.report_type == "found":
+        # Durable 14-day "hand it to university staff" check (services/reminders.py).
+        from src.api.services import reminders
+        reminders.schedule(db, db_report)
     return db_report
+
+
+def report_query(report: models.Report, top_k: int = 5) -> Optional[RetrievalQuery]:
+    """The search a saved report runs: its photo, description, category, place and time, against
+    the opposite report type. Used by auto-match on creation AND by GET /{id}/potential-matches,
+    so a report's potential matches are always computed the same way, in both directions.
+    None when the report has neither a usable photo nor a description."""
+    from src.api.services.context_match import report_context
+    image = report.image_reference
+    has_image = bool(image and image.startswith("data:image"))
+    if not has_image and not report.description:
+        return None
+    ctx = report_context(report)  # where + when it was lost / found
+    return RetrievalQuery(image=image if has_image else None, text=report.description, top_k=top_k,
+                          query_type=report.report_type, item_category=report.item_category,
+                          exclude_report_id=report.report_id, location=ctx.place or None,
+                          event_at=ctx.when.isoformat() if ctx.when else None)
 
 
 def index_and_auto_match(db: Session, db_report: models.Report) -> dict:
@@ -118,16 +139,11 @@ def index_and_auto_match(db: Session, db_report: models.Report) -> dict:
     except Exception:
         log.exception("Indexing report %s failed; the startup/reindex sync will retry", db_report.report_id)
 
-    if not has_image and not db_report.description:
+    query = report_query(db_report, top_k=5)
+    if query is None:
         return outcome
-    from src.api.services.context_match import report_context
-    ctx = report_context(db_report)  # where + when it was lost / found
     try:
-        result = run_search(RetrievalQuery(image=image if has_image else None, text=db_report.description,
-                                           top_k=5, query_type=db_report.report_type,
-                                           exclude_report_id=db_report.report_id,
-                                           location=ctx.place or None,
-                                           event_at=ctx.when.isoformat() if ctx.when else None), service, db)
+        result = run_search(query, service, db)
     except Exception:
         log.exception("Auto-match search for report %s failed", db_report.report_id)
         return outcome
@@ -135,7 +151,11 @@ def index_and_auto_match(db: Session, db_report: models.Report) -> dict:
     policy = AutoMatchPolicy.load()
     perception_decision = (result.perception or {}).get("decision")
     for item in result.results:
-        if not should_auto_match(item.similarity_score, item.decision, result.mode or "image",
+        # Staff suggestions use the conservative score (unchanged formula and threshold), not the
+        # evidence-aware ranking score people see.
+        s_score = item.suggestion_score if item.suggestion_score is not None else item.similarity_score
+        s_decision = item.suggestion_decision if item.suggestion_score is not None else item.decision
+        if not should_auto_match(s_score, s_decision, result.mode or "image",
                                  perception_decision, policy):
             continue
         lost_id, found_id = ((db_report.report_id, item.report_id) if db_report.report_type == "lost"
@@ -145,7 +165,7 @@ def index_and_auto_match(db: Session, db_report: models.Report) -> dict:
             models.CandidateMatch.found_report_id == found_id).first()
         if not exists:
             db.add(models.CandidateMatch(lost_report_id=lost_id, found_report_id=found_id,
-                                         similarity_score=item.similarity_score, status="pending"))
+                                         similarity_score=s_score, status="pending"))
             outcome["matches_created"] += 1
     db.commit()
     return outcome
@@ -258,6 +278,57 @@ def delete_report(
     purge_report(db, report)
     db.commit()
     return None
+
+@router.get("/{report_id}/potential-matches", response_model=schemas.RetrievalResult)
+def get_potential_matches(
+    report_id: str,
+    db: Session = Depends(get_db),
+    current_user: models.User = Depends(get_current_user),
+):
+    """Potential matches for one of the caller's own reports, in either direction.
+
+    found report -> open LOST reports (what a finder sees); lost report -> open FOUND reports.
+    Recomputed from the saved report with the same run_search as auto-match and /retrieval/search,
+    so results survive navigation and refresh, always reflect which reports are still open, and
+    viewing them never writes anything (no duplicate suggestions).
+
+    Deliberately NOT stored as CandidateMatch rows: a CandidateMatch is a staff suggestion and
+    grants the lost owner the original found photo and the finder's email
+    (services/privacy.py). A potential match grants nothing; privacy is applied per viewer.
+    Each result says whether a staff suggestion exists for the pair (``staff_suggested``).
+    A potential match is never ownership; ownership is the claim + staff approval process.
+    """
+    from src.api.routers.retrieval import get_retrieval_service, run_search
+
+    report = db.query(models.Report).filter(models.Report.report_id == report_id).first()
+    if not report:
+        raise HTTPException(status_code=404, detail={"code": "REPORT_NOT_FOUND",
+                                                     "message": "The requested report was not found."})
+    if report.user_id != current_user.id:
+        raise HTTPException(status_code=403, detail={"code": "NOT_REPORT_OWNER",
+                                                     "message": "You can only see matches for your own reports."})
+    service = get_retrieval_service()
+    if report.status != "open":
+        return schemas.RetrievalResult(model_version=service.model_version, results=[],
+                                       status="REPORT_CLOSED",
+                                       message="This report is no longer open, so it is not being matched.")
+    query = report_query(report, top_k=10)
+    if query is None:
+        return schemas.RetrievalResult(model_version=service.model_version, results=[], status="NO_QUERY",
+                                       message="Add a photo or a description so this report can be matched.")
+    # ML unavailable -> run_search raises 503 ML_UNAVAILABLE: "could not be completed", never "no matches".
+    result = run_search(query, service, db, viewer=current_user)
+    if result.results:
+        mine = (models.CandidateMatch.found_report_id if report.report_type == "found"
+                else models.CandidateMatch.lost_report_id)
+        other = (models.CandidateMatch.lost_report_id if report.report_type == "found"
+                 else models.CandidateMatch.found_report_id)
+        suggested = {row[0] for row in db.query(other).filter(
+            mine == report.report_id, models.CandidateMatch.status.in_(("pending", "accepted"))).all()}
+        for r in result.results:
+            r.staff_suggested = r.report_id in suggested
+    return result
+
 
 @router.get("/{report_id}/matches")
 def get_report_matches(

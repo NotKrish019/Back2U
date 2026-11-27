@@ -366,6 +366,7 @@ def _sharpness(img):
     return float(np.abs(np.diff(a, axis=0)).mean() + np.abs(np.diff(a, axis=1)).mean())
 
 
+@pytest.mark.usefixtures("found_photo_blur_on")
 def test_found_photo_is_really_blurred_for_the_public(stack):
     original = _data_url(241)
     found = _create(stack, "found", original)
@@ -382,6 +383,7 @@ def test_found_photo_is_really_blurred_for_the_public(stack):
     assert hit["image_blurred"] is True and original.split(",", 1)[1] not in hit["image_reference"]
 
 
+@pytest.mark.usefixtures("found_photo_blur_on")
 def test_found_photo_original_only_for_owner_staff_and_approved_claimant(stack):
     original = _data_url(251)
     found = _create(stack, "found", original, user="pr_finder")
@@ -408,9 +410,9 @@ def test_lost_photos_are_not_blurred(stack):
     assert out["image_reference"] == img and out["image_blurred"] is False
 
 
-def test_matches_endpoint_shows_matched_lost_owner_the_original_and_finder_email(stack):
-    # Policy: the owner of a *matched* lost report compares against the real photo and can
-    # contact the finder. Unmatched viewers still get the blur (tests/api/test_match_sharing.py).
+def test_matches_endpoint_shows_matched_lost_owner_the_original_but_not_the_finder_email(stack):
+    # Policy: the owner of a *matched* lost report compares against the real photo. The finder's
+    # contact details are shared only through an accepted claim with consent (never via a match).
     same = make_image((400, 300), seed=271)
     found = _create(stack, "found", _data_url(img=same))
     lost = _create(stack, "lost", _data_url(img=same), user="pr_owner")
@@ -419,7 +421,7 @@ def test_matches_endpoint_shows_matched_lost_owner_the_original_and_finder_email
     row = next(r for r in rows if r["report"]["report_id"] == found["report_id"])
     assert row["report"]["image_reference"].startswith("data:image")
     assert not row["report"]["image_reference"].startswith(BLUR_PREFIX)
-    assert row["report"]["finder_email"]
+    assert row["report"]["finder_email"] is None
 
 
 # ----------------------------------------------------------------------------- M8 workflow

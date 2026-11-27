@@ -3,6 +3,7 @@
 import { ArrowUpRight } from "lucide-react";
 import React, { useRef } from "react";
 import { SafeImg, prettyName, resolveImage, splitLocation } from "@/components/brand/primitives";
+import { matchBasisNote } from "@/lib/matchResults";
 
 /** Score threshold for "strong match". Unchanged from the original card (similarity_score > 0.8). */
 export const STRONG_MATCH = 0.8;
@@ -76,13 +77,16 @@ export function ResultCard({ item, primary = false, onClick, index = 0, feature 
         <div className="flex items-center gap-2 flex-wrap">
           {primary && <span className="b2-tag b2-tag--ink">Top match</span>}
           {score !== null && (
-            <span className={`b2-tag ${strong ? "b2-tag--signal" : ""}`}>{strong ? "Strong match" : "Possible match"}</span>
+            <span className={`b2-tag ${strong ? "b2-tag--signal" : ""}`}>{strong ? "Strong similarity" : "Possible match"}</span>
           )}
           <span className="b2-tag b2-tag--brass">{(item.report_type || "found").toLowerCase()}</span>
+          {item.staff_suggested && <span className="b2-tag">Flagged for staff review</span>}
         </div>
 
         <h3 className="b2-display b2-result__name">{name}</h3>
         {item.description && <p className="b2-result__desc">{item.description}</p>}
+
+        <p className="b2-label" style={{ color: "var(--b2-mute)" }}>{matchBasisNote(item)}</p>
 
         <dl className="b2-result__meta">
           <div><dt className="b2-label">Where</dt><dd>{place}</dd></div>

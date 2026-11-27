@@ -5,9 +5,13 @@ from fastapi.testclient import TestClient
 
 import os
 # Ensure tests use a separate test database
-os.environ["DATABASE_URL"] = "sqlite:///./test_app.db"
+os.environ["DATABASE_URL"] = "sqlite:///./test_app.db"   # resolved against the project root
+# The test database is created fresh for every run (and only it: see the guard below).
+os.environ["BACK2U_ALLOW_NEW_DATABASE"] = "1"
 # Tests drive index sync explicitly; never start the background startup sync.
 os.environ["BACKEND_INDEX_SYNC_ON_STARTUP"] = "0"
+# Tests drive email delivery and reminders explicitly (with a fake clock and a fake transport).
+os.environ["NOTIFICATIONS_WORKER"] = "0"
 
 # Now we can safely import our app modules
 from src.api.main import app
@@ -41,13 +45,22 @@ def setup_test_db():
     # Drop all tables after all tests finish
     Base.metadata.drop_all(bind=engine)
     engine.dispose()
-    # Remove the sqlite file
-    if os.path.exists("./test_app.db"):
+    # Remove the sqlite file (the resolved path, wherever pytest was started from)
+    test_db = engine.url.database
+    if test_db and os.path.basename(test_db) == "test_app.db" and os.path.exists(test_db):
         try:
-            os.remove("./test_app.db")
+            os.remove(test_db)
         except PermissionError:
             pass
 
 @pytest.fixture
 def client():
     return TestClient(app)
+
+
+@pytest.fixture
+def found_photo_blur_on(monkeypatch):
+    """Blurring is switched off in the app (settings.FOUND_PHOTO_BLUR=False); tests of the blur
+    mechanism itself turn it back on so it keeps working if the setting is re-enabled."""
+    from src.api.config import settings as _settings
+    monkeypatch.setattr(_settings, "FOUND_PHOTO_BLUR", True)

@@ -1,5 +1,11 @@
 # Found-item photo privacy
 
+> **Current setting (2026-11-27): blurring is OFF everywhere.**
+> - `FOUND_PHOTO_BLUR=false` (the default in `src/api/config.py`): every viewer receives the original found-item photo on every page.
+> - The rules below apply only when `FOUND_PHOTO_BLUR=true` is set.
+> - Finder contact details are unaffected: they are still shared only with explicit consent, or under the rules below.
+
+
 Code: `src/api/services/privacy.py`. Tests: `tests/api/test_pipeline_repair.py` (privacy section).
 
 ## Policy (unchanged product rule, now enforced server-side)

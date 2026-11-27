@@ -51,16 +51,20 @@ def _view_as(user_id):
     app.dependency_overrides[get_optional_user] = dep
 
 
-def test_matched_owner_sees_original_photo_and_finder_email(client, world):
+def test_matched_owner_sees_original_photo_but_never_the_finder_email(client, world):
+    # A system match shows the matched owner the real photo, but NOT the finder's account details:
+    # those reach a claimant only as consented, claim-specific details (GET /claims/{id}/contact).
     _view_as(world["owner"])
     body = client.get(f"{API}/reports/{world['found']}").json()
     assert body["image_blurred"] is False
     assert body["image_reference"] == PNG
-    assert body["finder_email"] == world["finder_email"]
+    assert body["finder_email"] is None and body["finder_name"] is None
+    assert world["finder_email"] not in str(body)
     assert body["viewer_lost_report_id"] == world["lost"]
 
 
 @pytest.mark.parametrize("who", ["stranger", None])
+@pytest.mark.usefixtures("found_photo_blur_on")
 def test_unmatched_viewers_get_blur_and_no_email(client, world, who):
     _view_as(world[who] if who else None)
     body = client.get(f"{API}/reports/{world['found']}").json()
@@ -77,6 +81,7 @@ def test_finder_does_not_get_own_email_echoed(client, world):
     assert body["finder_email"] is None
 
 
+@pytest.mark.usefixtures("found_photo_blur_on")
 def test_rejected_match_stops_sharing(client, world):
     db = SessionLocal()
     db.query(models.CandidateMatch).filter(models.CandidateMatch.match_id == world["match"]).update({"status": "rejected"})

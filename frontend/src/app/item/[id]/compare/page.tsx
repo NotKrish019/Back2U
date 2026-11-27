@@ -3,17 +3,20 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { ArrowLeft, Check, ChevronLeft, ChevronRight, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, Check, ChevronLeft, ChevronRight } from 'lucide-react';
 import { api, ClaimOut, ReportOut } from '@/services/api';
 import { auth } from '@/lib/firebase/config';
 import FinderContact from '@/components/FinderContact';
+import SharedContactCard from '@/components/SharedContactCard';
 import { B2Button, Eyebrow, SafeImg, prettyName, resolveImage } from '@/components/brand/primitives';
 import { ClaimError, claimErrorMessage, claimStatusCopy } from '@/lib/claimMessages';
+import { ReportLoadFailure, reportLoadFailure } from '@/lib/reportLoadError';
 
 /** The claim to show for this report: an active one (pending/approved) wins over a denied one. */
 function pickClaim(claims: ClaimOut[], reportId: string): ClaimOut | null {
   const mine = claims.filter((c) => c.report_id === reportId);
-  return mine.find((c) => c.status === 'pending' || c.status === 'approved') ?? mine[mine.length - 1] ?? null;
+  // Any claim still in the workflow (or approved / rejected by the finder) wins over a staff denial.
+  return mine.find((c) => c.status !== 'denied') ?? mine[mine.length - 1] ?? null;
 }
 
 export default function ComparePage({ params }: { params: { id: string } }) {
@@ -25,7 +28,8 @@ export default function ComparePage({ params }: { params: { id: string } }) {
   const [yourPhotoRef, setYourPhotoRef] = useState<string | null>(null);
   const [myClaim, setMyClaim] = useState<ClaimOut | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ReportLoadFailure | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   const [mode, setMode] = useState<'idle' | 'claiming' | 'not'>('idle');
   const [proofText, setProofText] = useState('');
@@ -49,16 +53,23 @@ export default function ComparePage({ params }: { params: { id: string } }) {
           } catch { /* fall back to the single-photo view */ }
         }
         // Only signed-in viewers can have claims (getReport above already waited for the session).
-        const claims = auth.currentUser ? await api.getMyClaims().catch(() => [] as ClaimOut[]) : [];
+        // The claim lookup is secondary: if it fails for any reason the report still opens.
+        let claims: ClaimOut[] = [];
+        if (auth.currentUser) {
+          try { claims = await api.getMyClaims(); } catch { claims = []; }
+        }
         if (!cancelled) setMyClaim(pickClaim(claims, res.report_id));
-      } catch {
-        if (!cancelled) setError("We couldn't load this report. It may have been removed.");
+      } catch (err) {
+        // Say what actually failed: a missing report, an expired session, no permission, or an outage.
+        if (!cancelled) setError(reportLoadFailure(err));
       } finally {
         if (!cancelled) setLoading(false);
       }
     })();
     return () => { cancelled = true; };
-  }, [id]);
+  }, [id, attempt]);
+
+  const retry = () => { setError(null); setItem(null); setLoading(true); setAttempt((n) => n + 1); };
 
   const submitClaim = async () => {
     if (!proofText.trim()) { setProofMissing(true); return; }
@@ -66,7 +77,7 @@ export default function ComparePage({ params }: { params: { id: string } }) {
     setClaimError(null);
     setSubmitting(true);
     try {
-      const claim = await api.createClaim({ report_id: id, proof_text: proofText.trim() });
+      const claim = await api.createClaim({ report_id: id, proof_text: proofText.trim(), lost_report_id: item?.viewer_lost_report_id ?? null });
       setMyClaim(claim);
       setMode('idle');
       setProofText('');
@@ -96,10 +107,16 @@ export default function ComparePage({ params }: { params: { id: string } }) {
     return (
       <div className="b2-page">
         <div className="b2-container b2-empty" style={{ paddingTop: 96 }}>
-          <span className="b2-label">Report not found</span>
+          <span className="b2-label">{error?.label ?? 'Report not found'}</span>
           <h1 className="b2-display b2-d2">We couldn&rsquo;t open this comparison.</h1>
-          <p className="b2-body">{error}</p>
-          <B2Button onClick={() => router.push('/browse')}>Browse found items</B2Button>
+          <p className="b2-body">{error?.body ?? "This report doesn't exist, or it has been removed."}</p>
+          {error?.action === 'login' ? (
+            <B2Button onClick={() => router.push('/login')}>Log in</B2Button>
+          ) : error?.action === 'retry' ? (
+            <B2Button onClick={retry}>Try again</B2Button>
+          ) : (
+            <B2Button onClick={() => router.push('/browse')}>Browse found items</B2Button>
+          )}
         </div>
       </div>
     );
@@ -168,6 +185,7 @@ export default function ComparePage({ params }: { params: { id: string } }) {
             <div><dt className="b2-label">Reference</dt><dd className="b2-num">{item.report_id}</dd></div>
           </dl>
 
+          {/* Finder account details: the backend sends them to staff only (privacy.finder_contact). */}
           <FinderContact email={item.finder_email} name={item.finder_name} item={name} />
 
           <div className="b2-compare__claim">
@@ -175,8 +193,11 @@ export default function ComparePage({ params }: { params: { id: string } }) {
               <div className={`b2-compare__status b2-compare__status--${status.tone}`} role="status">
                 <span className="b2-label">{status.label}</span>
                 <p>{status.body}</p>
+                {myClaim && <Link href={`/claims?claim=${myClaim.claim_id}`} className="b2-link" style={{ backgroundSize: '100% 1px', width: 'fit-content' }}>Track this claim</Link>}
               </div>
             )}
+            {/* Only after the finder accepted AND shared details with consent (server-enforced). */}
+            {myClaim && myClaim.status === 'contact_shared' && <SharedContactCard claimId={myClaim.claim_id} />}
 
             {!isFound ? (
               <p className="b2-compare__note">This is a lost report. Only found items can be claimed.</p>
@@ -225,8 +246,6 @@ export default function ComparePage({ params }: { params: { id: string } }) {
             )}
           </div>
 
-          <p className="b2-detail__fine"><ShieldCheck size={14} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 6 }} />
-            A claim is a request, not a handover. Staff verify ownership before anything is returned.</p>
         </div>
       </section>
     </div>

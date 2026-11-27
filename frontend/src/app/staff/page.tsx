@@ -13,10 +13,19 @@ const AUTO_MATCH = 0.70;      // configs/matching_thresholds.json → auto_match
 const UNCERTAIN_BELOW = 0.80; // src/api/routers/admin.py → uncertain queue
 
 type Tab = 'candidates' | 'uncertain' | 'claims' | 'reports' | 'returned';
+/** Claims staff should act on first, and every state staff may still decide (claim_flow.STAFF_DECIDABLE). */
+const STAFF_ACTION = ['pending', 'staff_review'];
+const STAFF_DECIDABLE = ['pending', 'staff_review', 'pending_finder', 'finder_accepted', 'contact_shared', 'finder_rejected'];
+const CLAIM_LABEL: Record<string, string> = {
+  pending: 'staff review', staff_review: 'disputed: staff review', pending_finder: 'with finder',
+  finder_accepted: 'finder accepted', contact_shared: 'contact shared', finder_rejected: 'finder rejected',
+  approved: 'approved', denied: 'denied',
+};
 
 type Side = { item_category?: string; description?: string; image_reference?: string } | null;
 type Candidate = { match_id: string; similarity_score: number; status: string; created_at: string; lost_report: Side; found_report: Side };
-type Claim = { claim_id: string; claimer_user_id: string; status: string; proof_text?: string; created_at: string; report: (Side & { report_id?: string }) | null };
+type Claim = { claim_id: string; claimer_user_id: string; status: string; proof_text?: string; created_at: string; report: (Side & { report_id?: string }) | null;
+  contact_shared?: boolean; history?: { from: string | null; to: string; by: string; at: string; note?: string | null }[] };
 type Report = { report_id: string; report_type: 'lost' | 'found'; item_category?: string; description?: string; location?: string; status: string; created_at: string; image_reference?: string };
 type Item = { item_instance_id: string; item_category?: string; description?: string; created_at: string; resolved_at?: string };
 type Overview = { pending_claims: number; pending_matches: number; uncertain_matches: number; open_lost_reports: number; recently_found: number; returned_items: number };
@@ -96,7 +105,9 @@ export default function StaffDashboard() {
   /* ---------------------------------------------------------- derived data */
   const pendingCands = useMemo(() => candidates.filter(c => c.status === 'pending'), [candidates]);
   const uncertainCands = useMemo(() => pendingCands.filter(c => c.similarity_score < UNCERTAIN_BELOW), [pendingCands]);
-  const pendingClaims = useMemo(() => claims.filter(c => c.status === 'pending'), [claims]);
+  // Claims needing STAFF: staff-first claims and disputed finder rejections. Claims still with the
+  // finder are listed too (staff can override any undecided claim), after these.
+  const pendingClaims = useMemo(() => claims.filter(c => STAFF_ACTION.includes(c.status)), [claims]);
   const openReports = useMemo(() => reports.filter(r => r.status === 'open'), [reports]);
 
   const funnel = useMemo(() => {
@@ -412,22 +423,29 @@ export default function StaffDashboard() {
                 </div>
               ) : (
                 <div className="st-list">
-                  {[...pendingClaims, ...claims.filter(c => c.status !== 'pending')].map(c => (
+                  {[...pendingClaims, ...claims.filter(c => !STAFF_ACTION.includes(c.status))].map(c => (
                     <article className="st-claim" key={c.claim_id}>
                       <Plate ref_={c.report?.image_reference} alt={prettyName(c.report?.item_category)} className="st-claim__plate" />
                       <div className="st-claim__body">
                         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                           <StatusTag status={c.status} />
-                          <span className="b2-label">{fmtDate(c.created_at)}</span>
+                          <span className="b2-label">{CLAIM_LABEL[c.status] ?? c.status} · {fmtDate(c.created_at)}</span>
                         </div>
                         <h3 className="st-side__name">{prettyName(c.report?.item_category)}</h3>
                         <span className="b2-label b2-label--brass">Ownership evidence</span>
                         <p className="st-proof">&ldquo;{c.proof_text || 'No proof given.'}&rdquo;</p>
+                        {!!c.history?.length && (
+                          <ol className="st-history" aria-label="Claim history">
+                            {c.history.map((h, i) => (
+                              <li key={i} className="b2-label">{fmtDate(h.at)} · {h.by}: {CLAIM_LABEL[h.to] ?? h.to}{h.note ? ` (“${h.note}”)` : ''}</li>
+                            ))}
+                          </ol>
+                        )}
                       </div>
                       <div className="st-claim__side">
                         <span className="b2-label">Claimant</span>
                         <span className="b2-num" style={{ fontSize: '0.8rem', wordBreak: 'break-all' }}>{c.claimer_user_id}</span>
-                        {c.status === 'pending' ? (
+                        {STAFF_DECIDABLE.includes(c.status) ? (
                           <>
                             <B2Button size="sm" disabled={busy === c.claim_id} onClick={() => act(c.claim_id, () => api.updateAdminClaim(c.claim_id, 'approved'))} icon={<Check size={15} />}>Approve &amp; return</B2Button>
                             <B2Button size="sm" variant="ghost" disabled={busy === c.claim_id} onClick={() => act(c.claim_id, () => api.updateAdminClaim(c.claim_id, 'denied'))} icon={<X size={15} />}>Deny</B2Button>

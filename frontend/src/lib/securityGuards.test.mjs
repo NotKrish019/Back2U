@@ -85,3 +85,12 @@ test('the console-scan helper itself catches the patterns it must catch', () => 
               'console.error("Firebase updateEmail failed:", err)', 'console.warn("user token missing")'];
   for (const s of ok) assert.ok(!isSensitive(consoleCallArgs(s)[0]), s);
 });
+
+// useAuth() only works under <AuthProvider>, which only the staff layout mounts. Anywhere else it
+// returns {user: null, loading: true} forever (the Claims page sat on "Loading…" because of this).
+test('useAuth() is only used inside the staff area, where AuthProvider is mounted', () => {
+  const outside = sourceFiles(SRC).filter((f) => !f.includes('/app/staff/') && !f.endsWith('AuthContext.tsx')
+    && !f.endsWith('.test.mjs') && /\buseAuth\(\)/.test(readFileSync(f, 'utf8')));
+  assert.deepEqual(outside.map((f) => f.slice(SRC.length + 1)), []);
+  assert.match(readFileSync(join(SRC, 'app/staff/layout.tsx'), 'utf8'), /<AuthProvider>/);
+});

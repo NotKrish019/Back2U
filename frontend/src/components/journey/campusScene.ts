@@ -5,6 +5,7 @@
  * here represents real location data.
  */
 import * as THREE from "three";
+import { compileSafely } from "@/lib/safeCompile";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { buildProcedural } from "@/components/story/procedural";
@@ -314,7 +315,7 @@ export function createCampusScene(opts: { canvas: HTMLCanvasElement; container: 
   resize();
   // Compile off the main thread (KHR_parallel_shader_compile), then draw the first frame.
   const onCompiled = () => { if (disposed) return; ready = true; if (!running) renderOnce(); };
-  renderer.compileAsync(scene, camera).then(onCompiled, onCompiled);
+  compileSafely(renderer, scene, camera, () => disposed).then(onCompiled);
   return {
     setProgress: (nq) => { q = nq; if (!running) renderOnce(); },
     setActive: (on) => { if (on && !running) { running = true; last = performance.now(); raf = requestAnimationFrame(loop); } else if (!on && running) { running = false; cancelAnimationFrame(raf); } },

@@ -20,7 +20,9 @@ def _live_matches(db: Session):
 
 @router.get("/overview")
 def get_overview(db: Session = Depends(get_db), current_admin: models.User = Depends(get_admin_user)):
-    pending_claims = db.query(models.Claim).filter(models.Claim.status == "pending").count()
+    # Claims that need STAFF action: staff-first claims and disputed finder rejections. Claims waiting
+    # for the finder are the finder's to decide (staff can still see and override them).
+    pending_claims = db.query(models.Claim).filter(models.Claim.status.in_(("pending", "staff_review"))).count()
     pending_matches = _live_matches(db).filter(models.CandidateMatch.status == "pending").count()
     uncertain_matches = _live_matches(db).filter(models.CandidateMatch.similarity_score < 0.8).filter(models.CandidateMatch.status == "pending").count()
     recently_found = db.query(models.Report).filter(models.Report.report_type == "found").filter(models.Report.status == "open").count()
@@ -52,6 +54,14 @@ def get_claims(status: Optional[str] = None, db: Session = Depends(get_db), curr
             "status": c.status,
             "proof_text": c.proof_text,
             "created_at": c.created_at,
+            "updated_at": c.updated_at,
+            "finder_user_id": c.finder_user_id,
+            "lost_report_id": c.lost_report_id,
+            "contact_shared": c.status in ("contact_shared",) or (
+                db.get(models.ClaimContact, c.claim_id) is not None),
+            "history": [{"from": e.from_status, "to": e.to_status, "by": e.actor_role, "at": e.created_at,
+                         "note": e.note} for e in db.query(models.ClaimEvent).filter(
+                             models.ClaimEvent.claim_id == c.claim_id).order_by(models.ClaimEvent.created_at)],
             "report": {
                 "report_id": c.report.report_id if c.report else None,
                 "item_category": c.report.item_category if c.report else None,
@@ -61,7 +71,9 @@ def get_claims(status: Optional[str] = None, db: Session = Depends(get_db), curr
         })
     return result
 
-CLAIM_TRANSITIONS = {"pending": {"approved", "denied"}}
+# Staff keep the final say: from any undecided state, or overriding a finder's rejection.
+from src.api.services import claim_flow  # noqa: E402
+CLAIM_TRANSITIONS = {s_: {"approved", "denied"} for s_ in claim_flow.STAFF_DECIDABLE}
 CANDIDATE_TRANSITIONS = {"pending": {"accepted", "rejected"}}
 
 
@@ -86,20 +98,26 @@ def update_claim(claim_id: str, update: StatusUpdate, db: Session = Depends(get_
         raise HTTPException(status_code=404, detail={"code": "CLAIM_NOT_FOUND", "message": "Claim not found"})
     if update.status not in CLAIM_TRANSITIONS.get(claim.status, set()):
         _bad_transition("claim", claim.status, update.status, CLAIM_TRANSITIONS)
-    claim.status = update.status
+    now = datetime.now(timezone.utc)
+    if update.status == "approved" and (claim.report is None or claim.report.status != "open"):
+        raise HTTPException(status_code=409, detail={
+            "code": "REPORT_NOT_OPEN", "message": "The found report is no longer open."})
+    claim_flow.move(db, claim, tuple(claim_flow.STAFF_DECIDABLE), update.status, current_admin, "staff", now=now)
+    claim_flow.staff_decided(db, claim, current_admin, update.status, now=now)
     removed_from_gallery = None
     if update.status == "approved":
         report = claim.report
-        if report is None or report.status != "open":
-            raise HTTPException(status_code=409, detail={
-                "code": "REPORT_NOT_OPEN", "message": "The found report is no longer open."})
         report.status = "resolved"
         if report.item_instance is not None:
-            report.item_instance.resolved_at = datetime.now(timezone.utc)
+            report.item_instance.resolved_at = now
         for other in db.query(models.Claim).filter(models.Claim.report_id == report.report_id,
                                                    models.Claim.claim_id != claim.claim_id,
-                                                   models.Claim.status == "pending"):
-            other.status = "denied"
+                                                   models.Claim.status.in_(claim_flow.OPEN)):
+            claim_flow.move(db, other, claim_flow.OPEN, "denied", current_admin, "staff",
+                            note="Another claim on this item was approved.", now=now)
+            claim_flow.staff_decided(db, other, current_admin, "denied", now=now)
+        from src.api.services import reminders
+        reminders.cancel(db, report.report_id, "report_resolved", now)
         for m in db.query(models.CandidateMatch).filter(models.CandidateMatch.found_report_id == report.report_id,
                                                         models.CandidateMatch.status == "pending"):
             m.status = "rejected"

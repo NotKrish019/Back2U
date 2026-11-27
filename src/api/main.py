@@ -1,7 +1,7 @@
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
-from src.api.routers import retrieval, reports, users, claims, admin, custody
+from src.api.routers import retrieval, reports, users, claims, admin, custody, notifications
 from src.api.database import engine, get_db
 from sqlalchemy.orm import Session
 from sqlalchemy import text
@@ -57,6 +57,8 @@ app.include_router(
 )
 
 # Milestone 2: campus staff reporter form, custody tracking, campus-staff role management
+app.include_router(notifications.router, prefix=f"{settings.API_V1_STR}")
+
 app.include_router(
     custody.router,
     prefix=f"{settings.API_V1_STR}",
@@ -73,6 +75,47 @@ def health_check(db: Session = Depends(get_db)):
         return {"status": "healthy", "database": "connected"}
     except Exception as e:
         raise HTTPException(status_code=503, detail="Database unavailable")
+
+
+@app.on_event("startup")
+def log_database_on_startup():
+    """State which database file this API uses, and warn if its schema is not the latest migration."""
+    import logging
+    from src.api.database import describe_database
+    info = describe_database()
+    logger = logging.getLogger("back2u.db")
+    logger.warning("Database: %s (%s) at alembic revision %s; code head %s",
+                   info["path"], info["backend"], info["revision"], info["head"])
+    if info["head"] and info["revision"] != info["head"]:
+        logger.warning("Database schema is not at the latest migration: run `alembic upgrade head` "
+                       "(see docs/DATABASE.md) after taking a backup.")
+
+
+@app.on_event("startup")
+def adopt_existing_claims():
+    """Every undecided claim made before finder review existed goes to its finder (idempotent)."""
+    import logging
+    from src.api.database import SessionLocal
+    from src.api.services.claim_flow import adopt_legacy_claims
+    db = SessionLocal()
+    try:
+        n = adopt_legacy_claims(db)
+        db.commit()
+        if n:
+            logging.getLogger("back2u.claims").warning("Moved %d existing claim(s) to finder review", n)
+    except Exception as e:  # never block startup (e.g. database not yet migrated)
+        db.rollback()
+        logging.getLogger("back2u.claims").warning("Could not adopt existing claims: %s", type(e).__name__)
+    finally:
+        db.close()
+
+
+@app.on_event("startup")
+def start_notification_worker():
+    """Deliver queued emails and process due reminders (state is in the database; see services/worker.py)."""
+    from src.api.database import SessionLocal
+    from src.api.services.worker import start_background
+    start_background(SessionLocal)
 
 
 @app.on_event("startup")

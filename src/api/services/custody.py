@@ -214,6 +214,10 @@ def transition(db: Session, report: models.Report, actor: models.User, to_state:
         record.returned_by_user_id, record.returned_at = actor.id, now
     elif to_state == WITH_FINDER:
         record.office = None
+    if previous == WITH_FINDER and to_state != WITH_FINDER:
+        # No longer in the finder's hands: the 14-day "please hand it in" reminder is moot.
+        from src.api.services import reminders
+        reminders.cancel(db, report.report_id, f"custody_{to_state.lower()}", now)
     db.add(models.CustodyEvent(report_id=report.report_id, from_state=previous, to_state=to_state,
                                actor_user_id=actor.id, actor_role=acting, note=note, created_at=now,
                                office=office if to_state in (HANDED_OVER, RECEIVED_BY_OFFICE) else None))

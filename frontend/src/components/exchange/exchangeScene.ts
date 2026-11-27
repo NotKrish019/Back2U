@@ -4,6 +4,7 @@
  * pink tag that travels a brass inlay between them. State = f(scroll progress q, hover emphasis).
  */
 import * as THREE from "three";
+import { compileSafely } from "@/lib/safeCompile";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
@@ -235,7 +236,7 @@ export function createExchangeScene(opts: { canvas: HTMLCanvasElement; container
   resize();
   // Compile off the main thread (KHR_parallel_shader_compile), then draw the first frame.
   const onCompiled = () => { if (disposed) return; ready = true; if (!running) renderOnce(); };
-  renderer.compileAsync(scene, camera).then(onCompiled, onCompiled);
+  compileSafely(renderer, scene, camera, () => disposed).then(onCompiled);
   return {
     setProgress: (nq) => { q = nq; if (!running) renderOnce(); },
     setEmphasis: (s) => { emph = s; if (!running) renderOnce(); },

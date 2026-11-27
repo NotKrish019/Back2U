@@ -12,7 +12,7 @@ Who may see the original:
 - a user whose claim on that found report has been approved,
 - the owner of a lost report that has a pending/accepted CandidateMatch to that found report
   (they need the real photo to compare; matches are high-confidence or deliberately created).
-The finder's contact email is shared with the same matched owners, approved claimants and staff.
+The finder's account email is shown to staff only; claimants get only consented, claim-specific details.
 
 Lost-report photos are published by their owner to help finders and are returned unchanged.
 
@@ -127,16 +127,17 @@ def can_view_original(report: models.Report, viewer: Optional[models.User], db=N
 
 
 def finder_contact(report: models.Report, viewer: Optional[models.User], db=None) -> Optional[dict]:
-    """The finder's email/name, shared only with matched lost owners, approved claimants and staff.
+    """The finder's ACCOUNT name/email, for university staff only.
 
-    Never shared with anonymous viewers or plain searchers (that would let anyone harvest finder
-    emails by uploading random photos), and not echoed back to the finder themselves.
+    Claimants (and matched lost owners) never receive the finder's account details. They get only
+    the contact details the finder explicitly chose to share, with consent, after accepting their
+    claim: GET /claims/{id}/contact (models.ClaimContact, services/claim_flow.share_contact).
+    A system match, a pending claim, an accepted claim without shared details, or a staff approval
+    reveals nothing. Never sent to anonymous viewers, searchers, or back to the finder.
     """
     if report.report_type != "found" or viewer is None or not report.user_id or report.user_id == viewer.id:
         return None
-    allowed = (viewer.is_admin == "true" or viewer_match(report, viewer, db) is not None
-               or _has_approved_claim(report, viewer, db))
-    if not allowed:
+    if viewer.is_admin != "true":
         return None
     finder = report.owner if db is None else db.query(models.User).filter(models.User.id == report.user_id).first()
     if finder is None or not finder.email:
@@ -149,6 +150,9 @@ def image_for_viewer(report: models.Report, viewer: Optional[models.User], db=No
     ref = report.image_reference
     if not ref:
         return None, False
+    from src.api.config import settings
+    if not settings.FOUND_PHOTO_BLUR:      # blurring switched off everywhere (config.FOUND_PHOTO_BLUR)
+        return ref, False
     if can_view_original(report, viewer, db):
         return ref, False
     return blurred_reference(ref), True

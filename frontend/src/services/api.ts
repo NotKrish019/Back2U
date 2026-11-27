@@ -1,4 +1,5 @@
 import { auth } from '../lib/firebase/config';
+import { ApiError } from '../lib/reportLoadError';
 
 const API_BASE = 'http://127.0.0.1:8000/api/v1';
 
@@ -22,6 +23,8 @@ export interface RetrievalQuery {
   /** Where and when it was lost/found; scored against each candidate's place and time. */
   location?: string;
   event_at?: string;
+  /** What the item is ("wallet", "black HP laptop"); the backend never returns other known kinds. */
+  item_category?: string;
 }
 
 export interface RetrievalResultItem {
@@ -42,6 +45,12 @@ export interface RetrievalResultItem {
   /** Why it matched: shared description details, and the place/time reasons. */
   match_evidence?: string[] | null;
   context_evidence?: string[] | null;
+  /** A staff suggestion exists for this pair (potential-matches only). */
+  staff_suggested?: boolean;
+  /** photo | photo_and_description | description: what the potential match rests on. */
+  match_basis?: string | null;
+  /** match | unknown | conflict: whether the typed item kinds agree. */
+  category_check?: string | null;
 }
 
 export interface RetrievalResult {
@@ -104,9 +113,41 @@ export interface ReportOut {
 export interface ClaimOut {
   claim_id: string;
   report_id: string;
-  /** pending → approved | denied (staff decision) */
-  status: 'pending' | 'approved' | 'denied' | string;
+  /** pending_finder -> finder_accepted -> contact_shared | finder_rejected -> staff_review; staff: approved | denied; pending = staff-first */
+  status: string;
   proof_text: string;
+}
+
+export interface ClaimReportSummary {
+  report_id: string; report_type: string; item_category?: string | null; description?: string | null;
+  location?: string | null; status: string; created_at: string; image_reference?: string | null;
+}
+
+/** A claim as the signed-in viewer may see it (the claimant's identity is never included). */
+export interface ClaimView extends ClaimOut {
+  created_at: string; updated_at?: string | null;
+  viewer_role: 'claimant' | 'finder' | 'staff';
+  item_category?: string | null; report_status?: string | null;
+  contact_shared: boolean; finder_reason?: string | null;
+  found_report?: ClaimReportSummary | null; lost_report?: ClaimReportSummary | null;
+  can_decide?: boolean; needs_contact?: boolean; can_ask_staff?: boolean;
+}
+
+export interface SharedContact { name: string; email?: string | null; phone?: string | null; instructions?: string | null; consented_at: string; consent_text: string }
+export interface AppNotification { notification_id: string; kind: string; title: string; body: string; link?: string | null; claim_id?: string | null; report_id?: string | null; created_at: string; read: boolean }
+export interface SupportContact { office_name?: string | null; email?: string | null; phone?: string | null; url?: string | null; handover_instructions?: string | null; configured: boolean }
+
+/** JSON request that keeps the HTTP status on failure (ApiError), like getReport. */
+async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+  const headers = await getHeaders();
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  } catch {
+    throw new ApiError(0, 'The BACK2U service could not be reached.');
+  }
+  if (!res.ok) throw new ApiError(res.status, apiErrorMessage(await res.text()));
+  return res.json();
 }
 
 export const api = {
@@ -150,21 +191,27 @@ export const api = {
   },
   getReport: async (id: string): Promise<ReportOut> => {
     const headers = await getHeaders();
-    const res = await fetch(`${API_BASE}/reports/${id}`, {
-      method: 'GET',
-      headers,
-    });
-    if (!res.ok) throw new Error(apiErrorMessage(await res.text()));
+    let res: Response;
+    try {
+      res = await fetch(`${API_BASE}/reports/${encodeURIComponent(id)}`, {
+        method: 'GET',
+        headers,
+      });
+    } catch {
+      throw new ApiError(0, 'The BACK2U service could not be reached.');
+    }
+    // Keep the HTTP status so pages can tell "not found" from auth, permission or server errors.
+    if (!res.ok) throw new ApiError(res.status, apiErrorMessage(await res.text()));
     return res.json();
   },
   /** The signed-in user's own claims (GET /claims only ever returns the caller's claims). */
-  getMyClaims: async (): Promise<ClaimOut[]> => {
+  getMyClaims: async (): Promise<ClaimView[]> => {
     const headers = await getHeaders();
     const res = await fetch(`${API_BASE}/claims`, { method: 'GET', headers });
     if (!res.ok) throw new Error(apiErrorMessage(await res.text()));
     return res.json();
   },
-  createClaim: async (data: { report_id: string, proof_text: string }): Promise<ClaimOut> => {
+  createClaim: async (data: { report_id: string, proof_text: string, lost_report_id?: string | null }): Promise<ClaimOut> => {
     const headers = await getHeaders();
     const res = await fetch(`${API_BASE}/claims`, {
       method: 'POST',
@@ -245,6 +292,33 @@ export const api = {
     return res.json();
   },
 
+  /** Claims on found items I reported (finder review). */
+  getIncomingClaims: async (): Promise<ClaimView[]> => call('GET', '/claims/incoming'),
+  getClaim: async (id: string): Promise<ClaimView> => call('GET', `/claims/${encodeURIComponent(id)}`),
+  acceptClaim: async (id: string): Promise<ClaimView> => call('POST', `/claims/${encodeURIComponent(id)}/accept`),
+  rejectClaim: async (id: string, reason?: string): Promise<ClaimView> =>
+    call('POST', `/claims/${encodeURIComponent(id)}/reject`, { confirm: true, reason: reason || null }),
+  shareContact: async (id: string, d: { name: string; email?: string; phone?: string; instructions?: string; consent: boolean }): Promise<ClaimView> =>
+    call('POST', `/claims/${encodeURIComponent(id)}/contact`, d),
+  getSharedContact: async (id: string): Promise<SharedContact> => call('GET', `/claims/${encodeURIComponent(id)}/contact`),
+  askStaffReview: async (id: string, message?: string): Promise<ClaimView> =>
+    call('POST', `/claims/${encodeURIComponent(id)}/staff-review`, { message: message || null }),
+  getNotifications: async (): Promise<{ unread: number; items: AppNotification[] }> => call('GET', '/notifications'),
+  markNotificationRead: async (id: string): Promise<AppNotification> => call('POST', `/notifications/${encodeURIComponent(id)}/read`),
+  markAllNotificationsRead: async (): Promise<{ marked: number }> => call('POST', '/notifications/read-all'),
+  getSupportContact: async (): Promise<SupportContact> => call('GET', '/support-contact'),
+  /** Potential matches for one of the caller's own reports (found -> open lost, lost -> open found). */
+  getPotentialMatches: async (reportId: string): Promise<RetrievalResult> => {
+    const headers = await getHeaders();
+    let res: Response;
+    try {
+      res = await fetch(`${API_BASE}/reports/${encodeURIComponent(reportId)}/potential-matches`, { method: 'GET', headers });
+    } catch {
+      throw new ApiError(0, 'The BACK2U service could not be reached.');
+    }
+    if (!res.ok) throw new ApiError(res.status, apiErrorMessage(await res.text()));
+    return res.json();
+  },
   getReportMatches: async (reportId: string) => {
     const headers = await getHeaders();
     const res = await fetch(`${API_BASE}/reports/${reportId}/matches`, {

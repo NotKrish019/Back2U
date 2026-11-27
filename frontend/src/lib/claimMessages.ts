@@ -32,20 +32,53 @@ export interface ClaimStatusCopy {
   label: string;
   body: string;
   tone: 'pending' | 'ok' | 'denied';
-  /** whether the user may submit a new claim (the backend allows a new one after a denial) */
+  /** whether the user may submit a new claim (the backend allows a new one after a staff denial) */
   canClaimAgain: boolean;
 }
 
+/**
+ * What the CLAIMANT sees for each claim status (finder-first workflow; see
+ * src/api/services/claim_flow.py). A claim is never "returned" until staff approve it.
+ */
 export function claimStatusCopy(status: string): ClaimStatusCopy {
   switch (status) {
+    case 'pending_finder':
+      return { label: 'Claim sent to finder', tone: 'pending', canClaimAgain: false,
+               body: 'Your claim has been sent to the finder. You will be notified when they respond. Their contact details will be shared only if they accept your claim and agree to share them.' };
+    case 'finder_accepted':
+      return { label: 'Claim accepted', tone: 'ok', canClaimAgain: false,
+               body: 'Your claim has been accepted. The finder is completing the contact-sharing step.' };
+    case 'contact_shared':
+      return { label: 'Claim accepted: finder contact details shared', tone: 'ok', canClaimAgain: false,
+               body: 'Your claim has been accepted. You can contact the finder to coordinate the return of your item.' };
+    case 'finder_rejected':
+      return { label: 'Not accepted by the finder', tone: 'denied', canClaimAgain: false,
+               body: 'Your claim was not accepted by the finder. If you still believe this item belongs to you, please contact university Lost and Found staff for further assistance.' };
+    case 'staff_review':
+      return { label: 'Under staff review', tone: 'pending', canClaimAgain: false,
+               body: 'University staff are reviewing your claim. They will contact you with their decision.' };
     case 'approved':
       return { label: 'Claim approved', tone: 'ok', canClaimAgain: false,
-               body: 'Staff verified your claim. Contact the front desk to arrange collection.' };
+               body: 'Staff verified your claim and recorded the item as returned to you.' };
     case 'denied':
       return { label: 'Claim not approved', tone: 'denied', canClaimAgain: true,
                body: "Staff couldn't verify ownership from the details given. You can submit a new claim with more specific proof." };
-    default:
-      return { label: 'Claim pending review', tone: 'pending', canClaimAgain: false,
+    default: // 'pending': staff-first claims made before finder review existed
+      return { label: 'Claim pending staff review', tone: 'pending', canClaimAgain: false,
                body: 'Staff will compare your proof with the item before anything is returned.' };
   }
+}
+
+/** What the FINDER sees for a claim on an item they reported. */
+export function finderStatusLabel(status: string): string {
+  return ({
+    pending_finder: 'Waiting for your review',
+    finder_accepted: 'Accepted: share your contact details',
+    contact_shared: 'Accepted: contact details shared',
+    finder_rejected: 'You rejected this claim',
+    staff_review: 'Claimant asked staff to review',
+    approved: 'Approved by staff: item returned',
+    denied: 'Closed by staff',
+    pending: 'With staff for review',
+  } as Record<string, string>)[status] ?? status;
 }

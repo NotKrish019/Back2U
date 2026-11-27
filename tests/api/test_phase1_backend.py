@@ -249,8 +249,18 @@ def test_text_only_search_through_backend(stack):
     rep = _create(stack["api"], "laptop", image=_data_url(30), report_type="found")
     r = stack["api"].post(f"{API}/retrieval/search", json={"text": "black laptop", "top_k": 5})
     assert r.status_code == 200, r.text
+    assert r.json()["mode"] == "text_only"
+    # The ML service ranks the item (text-only search reaches it)...
+    raw = stack["ml"].post("/api/search", data={"text": "black laptop", "top_k": "5"}).json()["results"]
+    ranked = {x["item_instance_id"]: x["similarity_score"] for x in raw}
+    assert rep["item_instance_id"] in ranked
+    # ...but the fake models give a noise image ~0.03 against "black laptop": below the matcher's
+    # reject line, so it is not shown as a match (it used to be, which was the bug).
     ids = [x["item_instance_id"] for x in r.json()["results"]]
-    assert rep["item_instance_id"] in ids
+    if ranked[rep["item_instance_id"]] < 0.15:
+        assert rep["item_instance_id"] not in ids
+    else:
+        assert rep["item_instance_id"] in ids
 
 
 def test_search_skips_gallery_items_without_a_report(stack):

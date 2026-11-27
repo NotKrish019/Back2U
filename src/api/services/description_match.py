@@ -120,12 +120,33 @@ def extract(text: Optional[str]) -> Attributes:
     return attrs
 
 
+# Colours people use interchangeably for the same object ("silver" / "grey" laptop). Two
+# descriptions whose colours are only neighbours are phrasing, not a contradiction.
+COLOR_NEIGHBOURS = (
+    {"silver", "grey"}, {"navy", "blue"}, {"maroon", "red"}, {"gold", "yellow"},
+    {"beige", "cream", "tan"}, {"transparent", "white"},
+)
+
+
+def _colors_contradict(a: set, b: set) -> bool:
+    """True only when both name colours and no colour of one is the same as or a neighbour of the other."""
+    if not a or not b:
+        return False
+    for x in a:
+        for y in b:
+            if x == y or any(x in g and y in g for g in COLOR_NEIGHBOURS):
+                return False
+    return True
+
+
 @dataclass
 class DescriptionScore:
     score: float                 # 0..1 weighted overlap
     shared: list                 # human-readable shared evidence
     brand_conflict: bool
-    color_conflict: bool
+    color_conflict: bool         # strict: any two different colour words (used by ``fuse``)
+    # explicit contradiction: named colours that are not even neighbours (used by ``fuse_evidence``)
+    color_contradiction: bool = False
 
 
 def compare(query_text: Optional[str], target_text: Optional[str]) -> Optional[DescriptionScore]:
@@ -144,7 +165,8 @@ def compare(query_text: Optional[str], target_text: Optional[str]) -> Optional[D
     brand_conflict = bool(a.brands and b.brands and not (a.brands & b.brands))
     color_conflict = bool(a.colors and b.colors and not (a.colors & b.colors))
     readable = sorted(t.split(":", 1)[1].replace(":", " ") for t in shared)
-    return DescriptionScore(round(min(score, 1.0), 4), readable, brand_conflict, color_conflict)
+    return DescriptionScore(round(min(score, 1.0), 4), readable, brand_conflict, color_conflict,
+                            _colors_contradict(a.colors, b.colors))
 
 
 # --------------------------------------------------------------------------- fusion
@@ -164,6 +186,10 @@ def fuse(image_prob: float, desc: Optional[DescriptionScore], cfg: Optional[dict
     """Combine the ML image probability with description evidence in log-odds space.
 
     No description on either side -> the image probability unchanged.
+
+    Conservative form, used ONLY for staff suggestions (auto-match): overlap below ``neutral``
+    (including no shared words) counts against the pair. Unchanged since the 0.7 auto-match
+    threshold was set on it. What people see is ranked by ``fuse_evidence``.
     """
     if desc is None:
         return float(image_prob)
@@ -178,18 +204,61 @@ def fuse(image_prob: float, desc: Optional[DescriptionScore], cfg: Optional[dict
     return round(1.0 / (1.0 + math.exp(-z)), 4)
 
 
+# Same default as the ML service (scripts/run_inference.py REJECT_PROB); the value itself lives in
+# configs/instance_score.json -> decision.reject_below.
+DEFAULT_REJECT_BELOW = 0.15
+
+
+def reject_below(cfg: Optional[dict] = None) -> float:
+    """The score below which the matcher's own decision is "reject" (not a match).
+
+    Single source for both the ML decision and the backend's display floor
+    (src/api/services/matching.py ``display_min_score``).
+    """
+    dec = (cfg if cfg is not None else _config()).get("decision", {})
+    return float(dec.get("reject_below", DEFAULT_REJECT_BELOW))
+
+
+def fuse_evidence(image_prob: float, desc: Optional[DescriptionScore], cfg: Optional[dict] = None) -> float:
+    """Evidence-aware fusion used to rank and show candidates.
+
+    - Shared identifying details (overlap above ``neutral``) raise the score, as in ``fuse``.
+    - Little or no word overlap is INCONCLUSIVE, not evidence against: two people describe the same
+      laptop as "silver, sticker by the keyboard" and "grey notebook from the library". The image
+      probability is left as it is.
+    - Only explicit contradictions lower it: two different named brands, or named colours that are
+      not even neighbours (red vs blue, but not silver vs grey).
+    Same weights and penalties as ``fuse`` (configs/instance_score.json "description").
+    """
+    if desc is None:
+        return float(image_prob)
+    cfg = (cfg if cfg is not None else _config()).get("description", {})
+    p = min(max(float(image_prob), 1e-4), 1 - 1e-4)
+    z = math.log(p / (1 - p))
+    z += float(cfg.get("weight", 4.0)) * max(0.0, desc.score - float(cfg.get("neutral", 0.25)))
+    if desc.brand_conflict:
+        z -= float(cfg.get("brand_conflict_penalty", 3.0))
+    if desc.color_contradiction:
+        z -= float(cfg.get("color_conflict_penalty", 1.0))
+    return round(1.0 / (1.0 + math.exp(-z)), 4)
+
+
+def candidate_min(cfg: Optional[dict] = None) -> float:
+    """Score at which the matcher calls a result a "candidate" (decision.candidate_min)."""
+    dec = (cfg if cfg is not None else _config()).get("decision", {})
+    return float(dec.get("candidate_min", 0.65))
+
+
 def decide(score: float, ml_decision: Optional[str], perception_decision: Optional[str],
            cfg: Optional[dict] = None, query_mode: Optional[str] = None) -> Optional[str]:
     if ml_decision is None:
         return None
     if query_mode == "text_only":
         # No photo means no image evidence: text-only results are always for a human to review.
-        return "reject" if score < float((cfg if cfg is not None else _config())
-                                         .get("decision", {}).get("reject_below", 0.15)) else "review"
-    dec = (cfg if cfg is not None else _config()).get("decision", {})
-    if score >= float(dec.get("candidate_min", 0.65)):
+        return "reject" if score < reject_below(cfg) else "review"
+    if score >= candidate_min(cfg):
         out = "candidate"
-    elif score < float(dec.get("reject_below", 0.15)):
+    elif score < reject_below(cfg):
         out = "reject"
     else:
         out = "review"

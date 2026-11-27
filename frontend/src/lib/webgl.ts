@@ -6,15 +6,17 @@ let cached: boolean | null = null;
  * used to create (and leak) their own throwaway context just to ask this.
  */
 export function hasWebGL(): boolean {
-  if (cached !== null) return cached;
+  if (cached) return true;
   try {
     const c = document.createElement("canvas");
     const gl = window.WebGLRenderingContext ? c.getContext("webgl2") || c.getContext("webgl") : null;
-    cached = !!gl;
+    // Only a success is remembered: a failure can be transient (contexts still being released
+    // after a navigation), and caching it would keep every 3D scene off for the whole session.
+    if (gl) cached = true;
     // free the probe's GPU context right away instead of waiting for garbage collection
     gl?.getExtension("WEBGL_lose_context")?.loseContext();
+    return !!gl;
   } catch {
-    cached = false;
+    return false;
   }
-  return cached;
 }
