@@ -72,3 +72,6 @@ logs/screenshots/
 data/gallery.bak-*/
 data/gallery_orphans_*/
 logs/
+
+# screenshot sandbox database (see SCREENSHOT_CHECKLIST.md)
+demo_screenshots.db

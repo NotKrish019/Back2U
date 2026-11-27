@@ -56,7 +56,7 @@ export default function HowItWorksSection() {
       badge: "[IMAGE + TEXT + CONTEXT]",
       description: "Image + text + context enter Back2U.",
       bgColor: "bg-[#E4DDF7]", // pastel-lavender
-      image: "/mocks/workflow_step1.jpg"
+      image: "/illustrations/workflow_step1.jpg"
     },
     {
       label: "02. OBJECT PERCEPTION",
@@ -64,7 +64,7 @@ export default function HowItWorksSection() {
       badge: "[DETECTION + SEGMENTATION]",
       description: "Object detection & segmentation isolate the item.",
       bgColor: "bg-[#FFD6BE]", // pastel-peach
-      image: "/mocks/workflow_step2.jpg"
+      image: "/illustrations/workflow_step2.jpg"
     },
     {
       label: "03. VISUAL RETRIEVAL",
@@ -72,7 +72,7 @@ export default function HowItWorksSection() {
       badge: "[DINOv2 + METRIC LEARNING]",
       description: "DINOv2 + metric learning capture fine-grained visual features.",
       bgColor: "bg-[#C4EED0]", // pastel-mint
-      image: "/mocks/workflow_step3.jpg"
+      image: "/illustrations/workflow_step3.jpg"
     },
     {
       label: "04. MULTIMODAL ALIGNMENT",
@@ -80,7 +80,7 @@ export default function HowItWorksSection() {
       badge: "[CROSS-MODAL EVIDENCE]",
       description: "Visual and textual evidence are aligned for multimodal retrieval.",
       bgColor: "bg-[#CDE4FE]", // pastel-sky
-      image: "/mocks/workflow_step4.jpg"
+      image: "/illustrations/workflow_step4.jpg"
     },
     {
       label: "05. VECTOR SEARCH",
@@ -88,7 +88,7 @@ export default function HowItWorksSection() {
       badge: "[TOP-K CANDIDATES]",
       description: "Vector search finds the most relevant found-item candidates.",
       bgColor: "bg-[#F7C85B]", // pastel-yellow-gold
-      image: "/mocks/workflow_step5.jpg"
+      image: "/illustrations/workflow_step5.jpg"
     },
     {
       label: "06. SEMANTIC RERANKING",
@@ -96,7 +96,7 @@ export default function HowItWorksSection() {
       badge: "[SIGLIP2 + CALIBRATION]",
       description: "SigLIP2 reranks candidates and verification/calibration reduces overconfident matches.",
       bgColor: "bg-[#E4DDF7]", // pastel-lavender
-      image: "/mocks/workflow_step6.jpg"
+      image: "/illustrations/workflow_step6.jpg"
     },
     {
       label: "07. OWNERSHIP REVIEW",
@@ -104,7 +104,7 @@ export default function HowItWorksSection() {
       badge: "[VERIFY → RETURN]",
       description: "User/staff review the evidence, verify ownership, and confirm return.",
       bgColor: "bg-[#FFD6BE]", // pastel-peach
-      image: "/mocks/workflow_step7.jpg"
+      image: "/illustrations/workflow_step7.jpg"
     }
   ];
 

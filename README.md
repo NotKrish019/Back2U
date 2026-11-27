@@ -154,7 +154,7 @@ Skipping Grounding DINO in `full_image` mode cut the median warm query from **2.
 ├── scripts/
 │   ├── run_inference.py      # the production inference pipeline (used by src/app)
 │   ├── reindex_reports.py    # rebuild the gallery from the database
-│   ├── create_admin.py, init_db.py, seed_mock_data.py, normalize_report_categories.py
+│   ├── create_admin.py, init_db.py, normalize_report_categories.py
 │   ├── datasets/             # dataset download, ingestion, splits, crops
 │   ├── training/             # model training (baseline → M2 → M4 → M5 → reranker)
 │   ├── evaluation/           # evaluation and diagnostics

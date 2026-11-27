@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException, Depends
 from sqlalchemy.orm import Session
 from typing import Optional
 from src.api.schemas import RetrievalQuery, RetrievalResult, RetrievalResultItem
-from src.api.services.retrieval_service import (QueryRejected, RetrievalService, MockRetrievalService,
+from src.api.services.retrieval_service import (QueryRejected, RetrievalService,
                                                 RealRetrievalService)
 from src.api.services import description_match, matching
 from src.api.services.privacy import finder_contact, image_for_viewer

@@ -186,10 +186,8 @@ LiveProject/
 │   │   ├── ingest_objectron_tfrecords.py
 │   │   ├── ingest_unknown.py
 │   │   ├── preprocess_object_crops.py
-│   │   ├── regression_assets.py
-│   │   └── seed_comprehensive_demo_data.py
+│   │   └── regression_assets.py
 │   ├── demo/
-│   │   ├── create_demo_match.py
 │   │   ├── interactive_search.py
 │   │   ├── quick_inference.py
 │   │   ├── run_multimodal_search.py
@@ -251,8 +249,7 @@ LiveProject/
 │   ├── reindex_reports.py
 │   ├── rematch_open_reports.py
 │   ├── remove_mock_data.py
-│   ├── run_inference.py
-│   └── seed_mock_data.py
+│   └── run_inference.py
 ├── src/
 │   ├── api/
 │   │   ├── routers/

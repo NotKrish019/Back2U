@@ -46,7 +46,7 @@ export function Back2ULoader() {
 
     // Load image
     const img = new Image();
-    img.src = "/mocks/magnifying_glass.jpg";
+    img.src = "/illustrations/magnifying_glass.jpg";
     img.crossOrigin = "anonymous";
     img.onload = () => {
       stateRef.current.imageLoaded = true;

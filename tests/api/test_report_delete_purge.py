@@ -10,7 +10,7 @@ from src.api.database import SessionLocal
 from src.api.main import app
 from src.api.routers import retrieval
 from src.api.services.report_cleanup import purge_orphans
-from src.api.services.retrieval_service import MockRetrievalService
+from tests.api.fakes import MockRetrievalService
 
 API = settings.API_V1_STR
 

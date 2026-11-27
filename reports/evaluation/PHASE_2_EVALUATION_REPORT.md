@@ -104,23 +104,7 @@ Settings: production prompt and thresholds (box 0.3, text 0.3), production `sele
 - **Repeated pattern:** the same charger in `u002/view_01` also produced a "mobile phone" proposal (0.636), and a sticker produced one in `u001/view_01` (0.398). The laptop won in those photos only because its own score was higher.
 - **Scores are not probabilities.** The wrong object scored *higher* than every correct laptop box in the set.
 
-### 7.2 Synthetic hard-case diagnostic — QUALITATIVE ONLY
-8 AI-generated mock images, no ground-truth boxes; selected crops were inspected visually.
-
-| Intended object | In taxonomy | Selected | Verdict (visual) |
-|---|---|---|---|
-| headphones | yes | headphones 0.622 | correct |
-| mobile phone | yes | mobile_phone 0.457 | correct |
-| wallet | yes | wallet 0.595 | correct |
-| **keys** | yes | mobile_phone 0.637 | **wrong object**: a book/box edge in the background; `keys` proposals existed at 0.36, 0.33 and 0.30 |
-| calculator | no | mobile_phone 0.647 | correct object, **false category** (would be indexed as a phone) |
-| bottle | no | mobile_phone 0.341 | correct object, false category |
-| notebook | no | "laptop mobile phone" → mobile_phone 0.387 | correct object, false category |
-| backpack | no | no detection → full-image fallback | appropriate |
-
-**Not evaluated, no images:** earphones and book.
-
-**Conclusion (exploratory):** the main detector risk is **selection, not recall**. Highest-score-wins picks a distractor (chargers, background items) even when the correct proposal exists. Out-of-taxonomy rectangular objects collapse into "mobile_phone".
+**Conclusion (exploratory):** the main detector risk is **selection, not recall**. Highest-score-wins picks a distractor (here, a charger) even when the correct proposal exists. (An earlier qualitative pass on 8 AI-generated mock images was removed on 2026-11-27; it is not evidence.)
 
 ## 8. Preprocessing comparison
 Script: `scripts/evaluation/run_preprocessing_eval.py`. Configs: `scripts/evaluation/configs/`. Outputs: `reports/evaluation/phase2_runs/<run>/`.

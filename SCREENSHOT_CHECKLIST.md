@@ -66,7 +66,7 @@ The chapter index at the end lists every figure in chapter order.
 Use **one Chrome profile per person**, so you don't have to keep signing in and out. Chrome profile menu → Add → "Continue without an account", named e.g. *Anika (finder)*, *Krish (owner)*, *Staff*, *Logged out*.
 
 > ⚠️ **Do not run `scripts/init_db.py`.** It calls `drop_all()` first and would wipe whichever database `DATABASE_URL` points at (by default your real `app.db`).
-> ⚠️ **Do not use** `scripts/seed_mock_data.py` or `scripts/datasets/seed_comprehensive_demo_data.py`: fake users and synthetic images. All demo content is entered through the real UI so every score is genuine.
+> ℹ️ The mock-data seed scripts have been removed. All demo content is entered through the real UI so every score is genuine.
 
 ### P1. Restart the services in VS Code (needed for Fig 3.4)
 The demo services may still be running in the background from my session. Stop them, then start them in three VS Code terminals (PowerShell, project root) so Fig 3.4 can show them:

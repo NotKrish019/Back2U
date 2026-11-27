@@ -10,13 +10,13 @@ const EASE = [0.16, 1, 0.3, 1] as const;
 
 /* ------------------------------------------------------------------ 03 · How a search works */
 const STEPS = [
-  { k: "Input", t: "You bring what you remember", d: "A photo, a description in your own words, or both — plus where and when.", img: "/mocks/workflow_step1.jpg" },
-  { k: "Detect & crop", t: "The item is isolated", d: "Grounding DINO finds the object and crops it, so the table, the bag or the background doesn't drive the match.", img: "/mocks/workflow_step2.jpg" },
-  { k: "Category gate", t: "Unknown objects are refused", d: "A trained head predicts the category and rejects photos that aren't a supported item, instead of guessing.", img: "/mocks/workflow_step3.jpg" },
-  { k: "Instance embedding", t: "This bottle, not just a bottle", d: "DINOv2 with a projection head trained by supervised contrastive learning, so two similar laptops still land far apart.", img: "/mocks/workflow_step4.jpg" },
-  { k: "Vector search", t: "Found reports are compared", d: "FAISS nearest-neighbour search runs over every found item; SigLIP2 scores your words against each photo.", img: "/mocks/workflow_step5.jpg" },
-  { k: "Rerank & calibrate", t: "Evidence becomes a score", d: "A trained reranker fuses the visual and text evidence into a calibrated match probability.", img: "/mocks/workflow_step6.jpg" },
-  { k: "Verify", t: "A person confirms ownership", d: "You claim the item; campus staff review the evidence before anything is handed back.", img: "/mocks/workflow_step7.jpg" },
+  { k: "Input", t: "You bring what you remember", d: "A photo, a description in your own words, or both — plus where and when.", img: "/illustrations/workflow_step1.jpg" },
+  { k: "Detect & crop", t: "The item is isolated", d: "Grounding DINO finds the object and crops it, so the table, the bag or the background doesn't drive the match.", img: "/illustrations/workflow_step2.jpg" },
+  { k: "Category gate", t: "Unknown objects are refused", d: "A trained head predicts the category and rejects photos that aren't a supported item, instead of guessing.", img: "/illustrations/workflow_step3.jpg" },
+  { k: "Instance embedding", t: "This bottle, not just a bottle", d: "DINOv2 with a projection head trained by supervised contrastive learning, so two similar laptops still land far apart.", img: "/illustrations/workflow_step4.jpg" },
+  { k: "Vector search", t: "Found reports are compared", d: "FAISS nearest-neighbour search runs over every found item; SigLIP2 scores your words against each photo.", img: "/illustrations/workflow_step5.jpg" },
+  { k: "Rerank & calibrate", t: "Evidence becomes a score", d: "A trained reranker fuses the visual and text evidence into a calibrated match probability.", img: "/illustrations/workflow_step6.jpg" },
+  { k: "Verify", t: "A person confirms ownership", d: "You claim the item; campus staff review the evidence before anything is handed back.", img: "/illustrations/workflow_step7.jpg" },
 ];
 
 export function HowItWorks() {

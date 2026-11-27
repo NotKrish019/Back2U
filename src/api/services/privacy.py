@@ -16,9 +16,8 @@ The finder's contact email is shared with the same matched owners, approved clai
 
 Lost-report photos are published by their owner to help finders and are returned unchanged.
 
-Known limitation (documented in docs/PRIVACY.md): the two seeded demo images under
-``frontend/public/mocks`` are static files served by Next.js and are reachable by direct URL.
-The API no longer returns their path for found reports, but the files themselves are public.
+Real reports store images as data URLs in the database. ``frontend/public/illustrations`` holds
+only homepage illustrations, which are public by design (see docs/PRIVACY.md).
 """
 from __future__ import annotations
 

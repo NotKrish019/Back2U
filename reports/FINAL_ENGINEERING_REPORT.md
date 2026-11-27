@@ -217,7 +217,7 @@ Benchmarked on Intel CPU (32-bit float, batch size = 1):
 
 ### Data Integrity & Seeding
 - **Test Split Manifest:** Generated `data/processed/test_split.jsonl` containing 50 items across 24 physical instances with zero overlap with `train_split.jsonl` (152 items, 70 instances) or `val_split.jsonl` (52 items, 23 instances).
-- **Comprehensive Demo Seeding:** Seeded `app.db` via `scripts/datasets/seed_comprehensive_demo_data.py` with 23 items covering all 7 canonical categories (`laptop`, `mobile phone`, `wallet`, `earphones`, `headphones`, `keys`, `book`), open-set items (`backpack`), and status variations (`open` vs `resolved`).
+- **Demo seeding (removed 2026-11-27):** an earlier `scripts/datasets/seed_comprehensive_demo_data.py` seeded 23 synthetic items into `app.db`. The script and all seeded rows have been removed; `app.db` now holds only reports entered through the real UI.
 
 ---
 

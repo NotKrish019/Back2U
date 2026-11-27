@@ -32,7 +32,7 @@ def test_read_main(client):
 def test_search_retrieval(client):
     # Use the offline mock so the test does not need the ML service on port 8001.
     from src.api.routers import retrieval
-    from src.api.services.retrieval_service import MockRetrievalService, MOCK_MODEL_VERSION
+    from tests.api.fakes import MockRetrievalService, MOCK_MODEL_VERSION
     previous = retrieval.get_retrieval_service()
     retrieval.set_retrieval_service(MockRetrievalService())
     try:

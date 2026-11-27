@@ -2,7 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 from src.api.main import app
 from src.api.config import settings
-from src.api.services.retrieval_service import MockRetrievalService
+from tests.api.fakes import MockRetrievalService
 from src.api.routers import retrieval
 import json
 
