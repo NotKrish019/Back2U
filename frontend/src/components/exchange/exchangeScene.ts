@@ -8,6 +8,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { hasWebGL } from "@/lib/webgl";
 
 export type ExchangeHandle = {
   setProgress: (q: number) => void;
@@ -226,9 +227,15 @@ export function createExchangeScene(opts: { canvas: HTMLCanvasElement; container
   };
 
   let raf = 0, running = false, last = performance.now();
-  const renderOnce = () => { update(0.016); renderer.render(scene, camera); };
-  const loop = (now: number) => { const dt = Math.min(0.05, (now - last) / 1000); last = now; update(dt); renderer.render(scene, camera); raf = requestAnimationFrame(loop); };
+  // No draws until the shaders are compiled: a draw before then makes three.js wait on the
+  // driver synchronously, which froze the page for seconds at load.
+  let ready = false;
+  const renderOnce = () => { update(0.016); if (ready) renderer.render(scene, camera); };
+  const loop = (now: number) => { const dt = Math.min(0.05, (now - last) / 1000); last = now; update(dt); if (ready) renderer.render(scene, camera); raf = requestAnimationFrame(loop); };
   resize();
+  // Compile off the main thread (KHR_parallel_shader_compile), then draw the first frame.
+  const onCompiled = () => { if (disposed) return; ready = true; if (!running) renderOnce(); };
+  renderer.compileAsync(scene, camera).then(onCompiled, onCompiled);
   return {
     setProgress: (nq) => { q = nq; if (!running) renderOnce(); },
     setEmphasis: (s) => { emph = s; if (!running) renderOnce(); },
@@ -242,4 +249,4 @@ export function createExchangeScene(opts: { canvas: HTMLCanvasElement; container
   };
 }
 
-export function webglOK() { try { const c = document.createElement("canvas"); return !!(c.getContext("webgl2") || c.getContext("webgl")); } catch { return false; } }
+export function webglOK() { return hasWebGL(); }

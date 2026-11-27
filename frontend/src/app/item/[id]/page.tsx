@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ArrowLeft, ArrowRight, Maximize2, X } from 'lucide-react';
 import { api, ReportOut } from '@/services/api';
+import FinderContact from '@/components/FinderContact';
 import { B2Button, Eyebrow, SafeImg, Viewfinder, prettyName, resolveImage, splitLocation } from '@/components/brand/primitives';
 
 const EASE = [0.16, 1, 0.3, 1] as const;
@@ -103,7 +104,7 @@ export default function DetailPage({ params }: { params: { id: string } }) {
 
   const { src: imageUrl } = resolveImage(item.image_reference);
   const isResolved = item.status === 'resolved';
-  const badge = isResolved ? 'Resolved' : (item.report_type === 'lost' ? 'Searching' : 'Held');
+  const badge = isResolved ? 'Resolved' : (item.report_type === 'lost' ? 'No match yet' : 'Held');
   const { place, when } = splitLocation(item.location);
   const name = prettyName(item.item_category);
 
@@ -152,6 +153,10 @@ export default function DetailPage({ params }: { params: { id: string } }) {
             <div><dt className="b2-label">Status</dt><dd style={{ textTransform: 'capitalize' }}>{item.status}</dd></div>
             <div><dt className="b2-label">Reference</dt><dd className="b2-num">{item.report_id}</dd></div>
           </dl>
+
+          <div style={{ marginTop: 20 }}>
+            <FinderContact email={item.finder_email} name={item.finder_name} item={name} />
+          </div>
 
           <div className="b2-detail__actions">
             <B2Button size="lg" onClick={() => router.push(`/item/${item.report_id}/compare`)} icon={<ArrowRight size={18} />}>

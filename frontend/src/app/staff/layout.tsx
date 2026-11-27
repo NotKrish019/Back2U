@@ -1,12 +1,24 @@
 "use client";
 
-import { useAuth } from '@/lib/firebase/AuthContext';
+import { AuthProvider, useAuth } from '@/lib/firebase/AuthContext';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
-import { SectionLabel } from '../report/lost/ManusUILab';
+import { useEffect } from 'react';
 import { usePathname } from 'next/navigation';
+import { B2Button, Eyebrow } from '@/components/brand/primitives';
+import './staff.css';
 
+// useAuth() only works under an AuthProvider. The root layout no longer mounts one (it was
+// dropped in the c3ccb53 restructure), so the staff area provides its own; without it
+// `loading` stayed true forever and staff saw "Verifying credentials..." indefinitely.
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <AuthProvider>
+      <AdminGate>{children}</AdminGate>
+    </AuthProvider>
+  );
+}
+
+function AdminGate({ children }: { children: React.ReactNode }) {
   const { user, loading, isAdmin } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
@@ -29,12 +41,12 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   if (loading && !isTestMode) {
     return (
-      <main className="page-shell">
-        <div className="container-wide" style={{ textAlign: 'center', padding: '100px 0' }}>
-          <div className="orbit-ring" style={{ width: '40px', height: '40px', margin: '0 auto', position: 'relative' }}></div>
-          <p style={{ marginTop: '20px', color: 'var(--ink-soft)' }}>Verifying credentials...</p>
+      <div className="st-gate" aria-busy="true">
+        <div className="st-gate__inner">
+          <span className="b2-spinner" style={{ width: 22, height: 22 }} />
+          <span className="b2-label">Verifying credentials</span>
         </div>
-      </main>
+      </div>
     );
   }
 
@@ -44,13 +56,17 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   if (!isAdmin && !isTestMode) {
     return (
-      <main className="page-shell">
-        <div className="container-wide" style={{ textAlign: 'center', padding: '100px 0' }}>
-          <SectionLabel>Access Denied</SectionLabel>
-          <h1 style={{ marginTop: '20px' }}>Staff Only</h1>
-          <p style={{ marginTop: '20px', color: 'var(--ink-soft)' }}>You do not have permission to view the Admin Operations Center.</p>
+      <div className="st-gate">
+        <div className="st-gate__inner">
+          <Eyebrow>Access denied</Eyebrow>
+          <h1 className="b2-display b2-d2">Staff <em>only.</em></h1>
+          <p>This account isn&rsquo;t on the front-desk staff list, so the operations dashboard stays closed.</p>
+          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', justifyContent: 'center' }}>
+            <B2Button href="/" variant="ghost" size="sm">Back to Back2U</B2Button>
+            <B2Button href="/staff/login" size="sm">Use a staff account</B2Button>
+          </div>
         </div>
-      </main>
+      </div>
     );
   }
 

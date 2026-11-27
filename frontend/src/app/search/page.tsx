@@ -9,6 +9,7 @@ import "react-datepicker/dist/react-datepicker.css";
 import { ResultCard, STRONG_MATCH } from '@/components/ResultCard';
 import { api, RetrievalResult, RetrievalResultItem } from '@/services/api';
 import PhotoDrop from '@/components/upload/PhotoDrop';
+import FinderContact from '@/components/FinderContact';
 import { B2Button, Eyebrow, SafeImg, SplitHeading, Viewfinder, prettyName, resolveImage, splitLocation } from '@/components/brand/primitives';
 
 const EASE = [0.16, 1, 0.3, 1] as const;
@@ -89,6 +90,7 @@ function Inspector({ item, query, onClose, onOpen }: { item: RetrievalResultItem
               {when && <div><dt className="b2-label">When</dt><dd className="b2-num">{when}</dd></div>}
               <div><dt className="b2-label">Report</dt><dd style={{ textTransform: 'capitalize' }}>{item.report_type || "found"} · {item.status || "open"}</dd></div>
             </dl>
+            <div className="mt-5"><FinderContact email={item.finder_email} name={item.finder_name} item={prettyName(item.item_category)} /></div>
           </div>
           <Score value={item.similarity_score} large />
           <div className="flex flex-wrap gap-3">

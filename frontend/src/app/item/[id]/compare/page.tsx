@@ -6,6 +6,7 @@ import { ArrowLeft, Check, ChevronLeft, ChevronRight, ShieldCheck } from 'lucide
 import { SectionLabel, PageTop, Button } from '../../../report/lost/ManusUILab';
 import { api, ReportOut } from '@/services/api';
 import GlobalMeshBackground from "@/components/ui/GlobalMeshBackground";
+import FinderContact from "@/components/FinderContact";
 import '../../../report/lost/report.css';
 
 export default function ComparePage({ params }: { params: { id: string } }) {
@@ -17,12 +18,22 @@ export default function ComparePage({ params }: { params: { id: string } }) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   
   const [item, setItem] = useState<ReportOut | null>(null);
+  const [yourPhoto, setYourPhoto] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     api.getReport(id)
-      .then(res => setItem(res))
+      .then(async (res) => {
+        setItem(res);
+        // "Your photo" is the viewer's own lost report that the system matched to this item.
+        if (res.viewer_lost_report_id) {
+          try {
+            const mine = await api.getReport(res.viewer_lost_report_id);
+            setYourPhoto(mine.image_reference || null);
+          } catch { /* fall back to the placeholder */ }
+        }
+      })
       .catch(err => setError("Failed to load report."))
       .finally(() => setLoading(false));
   }, [id]);
@@ -58,7 +69,11 @@ export default function ComparePage({ params }: { params: { id: string } }) {
             <>
               <img className="compare-image compare-image-back" src={item.image_reference} alt="Reported item" />
               <div className="compare-image-front" style={{ width: `${value}%` }}>
-                <img src={item.image_reference} alt="Your uploaded photo (Pending ML)" />
+                {yourPhoto
+                  ? <img src={yourPhoto} alt="Your lost-item photo" />
+                  : <div style={{ width: '100%', height: '100%', background: '#e9e4da', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem', textAlign: 'center' }}>
+                      No matched lost report of yours with a photo
+                    </div>}
               </div>
             </>
           ) : (
@@ -78,6 +93,9 @@ export default function ComparePage({ params }: { params: { id: string } }) {
           <h2>Small details<br /><em>matter.</em></h2>
           <div className="similar-list" style={{ marginTop: '1rem', opacity: 0.8 }}>
              <p>{item.description || "No description provided."}</p>
+          </div>
+          <div style={{ marginTop: '1.25rem' }}>
+            <FinderContact email={item.finder_email} name={item.finder_name} item={item.item_category || undefined} />
           </div>
           <div className="compare-vote" style={{ marginTop: '2rem' }}>
             {choice === "mine" ? (

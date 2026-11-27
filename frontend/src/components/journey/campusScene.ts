@@ -8,6 +8,7 @@ import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { buildProcedural } from "@/components/story/procedural";
+import { hasWebGL } from "@/lib/webgl";
 
 export type Pin = { x: number; y: number; on: number };
 export type CampusFrame = { places: Pin[]; objs: Pin[]; hover: number; back: boolean };
@@ -305,14 +306,20 @@ export function createCampusScene(opts: { canvas: HTMLCanvasElement; container: 
   };
 
   let raf = 0, running = false, last = performance.now();
-  const renderOnce = () => { update(0.016); renderer.render(scene, camera); };
-  const loop = (now: number) => { const dt = Math.min(0.05, (now - last) / 1000); last = now; update(dt); renderer.render(scene, camera); raf = requestAnimationFrame(loop); };
+  // No draws until the shaders are compiled: a draw before then makes three.js wait on the
+  // driver synchronously, which froze the page for seconds at load.
+  let ready = false, disposed = false;
+  const renderOnce = () => { update(0.016); if (ready) renderer.render(scene, camera); };
+  const loop = (now: number) => { const dt = Math.min(0.05, (now - last) / 1000); last = now; update(dt); if (ready) renderer.render(scene, camera); raf = requestAnimationFrame(loop); };
   resize();
+  // Compile off the main thread (KHR_parallel_shader_compile), then draw the first frame.
+  const onCompiled = () => { if (disposed) return; ready = true; if (!running) renderOnce(); };
+  renderer.compileAsync(scene, camera).then(onCompiled, onCompiled);
   return {
     setProgress: (nq) => { q = nq; if (!running) renderOnce(); },
     setActive: (on) => { if (on && !running) { running = true; last = performance.now(); raf = requestAnimationFrame(loop); } else if (!on && running) { running = false; cancelAnimationFrame(raf); } },
     dispose: () => {
-      running = false; cancelAnimationFrame(raf); ro.disconnect();
+      disposed = true; running = false; cancelAnimationFrame(raf); ro.disconnect();
       container.removeEventListener("pointermove", onPointer); container.removeEventListener("pointerleave", onLeave); container.style.cursor = "";
       disposables.forEach((d) => { try { d.dispose(); } catch { /* gone */ } });
       renderer.dispose(); renderer.forceContextLoss();
@@ -320,4 +327,4 @@ export function createCampusScene(opts: { canvas: HTMLCanvasElement; container: 
   };
 }
 
-export function webglOK() { try { const c = document.createElement("canvas"); return !!(c.getContext("webgl2") || c.getContext("webgl")); } catch { return false; } }
+export function webglOK() { return hasWebGL(); }

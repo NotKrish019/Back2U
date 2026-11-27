@@ -7,6 +7,7 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { hasWebGL } from "@/lib/webgl";
 
 export type PortalState = "empty" | "drag" | "loaded" | "handing";
 export type PortalFrame = { rect: { x: number; y: number; w: number; h: number }; quad: [number, number][]; center: { x: number; y: number } };
@@ -226,9 +227,15 @@ export function createPortalScene(opts: {
   };
 
   let raf = 0, running = false, last = performance.now();
-  const renderOnce = () => { update(0.016); renderer.render(scene, camera); };
-  const loop = (now: number) => { const dt = Math.min(0.05, (now - last) / 1000); last = now; update(dt); renderer.render(scene, camera); raf = requestAnimationFrame(loop); };
+  // No draws until the shaders are compiled: a draw before then makes three.js wait on the
+  // driver synchronously, which froze the page for seconds at load.
+  let ready = false, disposed = false;
+  const renderOnce = () => { update(0.016); if (ready) renderer.render(scene, camera); };
+  const loop = (now: number) => { const dt = Math.min(0.05, (now - last) / 1000); last = now; update(dt); if (ready) renderer.render(scene, camera); raf = requestAnimationFrame(loop); };
   resize();
+  // Compile off the main thread (KHR_parallel_shader_compile), then draw the first frame.
+  const onCompiled = () => { if (disposed) return; ready = true; if (!running) renderOnce(); };
+  renderer.compileAsync(scene, camera).then(onCompiled, onCompiled);
 
   return {
     setState: (s) => { state = s; if (!running) renderOnce(); },
@@ -259,7 +266,7 @@ export function createPortalScene(opts: {
       else if (!on && running) { running = false; cancelAnimationFrame(raf); }
     },
     dispose: () => {
-      running = false; cancelAnimationFrame(raf); ro.disconnect();
+      disposed = true; running = false; cancelAnimationFrame(raf); ro.disconnect();
       container.removeEventListener("pointermove", onPointer);
       photoTex?.dispose();
       disposables.forEach((d) => { try { d.dispose(); } catch { /* gone */ } });
@@ -269,5 +276,5 @@ export function createPortalScene(opts: {
 }
 
 export function webglOK() {
-  try { const c = document.createElement("canvas"); return !!(c.getContext("webgl2") || c.getContext("webgl")); } catch { return false; }
+  return hasWebGL();
 }

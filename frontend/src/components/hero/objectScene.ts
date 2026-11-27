@@ -8,6 +8,7 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import { hasWebGL } from "@/lib/webgl";
 
 export type FocusRect = { x: number; y: number; w: number; h: number; label: string; index: number };
 
@@ -377,10 +378,5 @@ export function createObjectScene({ canvas, container, reducedMotion, compact, o
 }
 
 export function webglAvailable(): boolean {
-  try {
-    const c = document.createElement("canvas");
-    return !!(window.WebGLRenderingContext && (c.getContext("webgl2") || c.getContext("webgl")));
-  } catch {
-    return false;
-  }
+  return hasWebGL();
 }

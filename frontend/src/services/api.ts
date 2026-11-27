@@ -31,6 +31,9 @@ export interface RetrievalResultItem {
   image_blurred?: boolean;
   decision?: 'candidate' | 'review' | 'reject';
   status?: string;
+  /** Only sent to matched lost owners, approved claimants and staff. */
+  finder_email?: string | null;
+  finder_name?: string | null;
 }
 
 export interface RetrievalResult {
@@ -80,6 +83,11 @@ export interface ReportOut {
   created_at: string;
   match_count: number; // pending candidate matches (always sent by the backend, default 0)
   image_blurred?: boolean; // true when the server returned a blurred derivative (found items)
+  /** Finder contact: only sent to matched lost owners, approved claimants and staff. */
+  finder_email?: string | null;
+  finder_name?: string | null;
+  /** The viewer's own lost report matched to this found report (used by the compare view). */
+  viewer_lost_report_id?: string | null;
 }
 
 export const api = {

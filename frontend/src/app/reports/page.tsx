@@ -19,7 +19,7 @@ export default function MyReportsPage() {
       try {
         const data = await api.getUserReports();
         const formatted = data.map((r: ReportOut) => {
-          let badge = r.status === 'resolved' ? 'RESOLVED' : (r.match_count > 0 ? `${r.match_count} MATCH${r.match_count > 1 ? 'ES' : ''}` : (r.report_type === 'lost' ? 'SEARCHING' : 'HELD'));
+          let badge = r.status === 'resolved' ? 'RESOLVED' : (r.match_count > 0 ? `${r.match_count} MATCH${r.match_count > 1 ? 'ES' : ''}` : (r.report_type === 'lost' ? 'NO MATCH YET' : 'HELD'));
           let badgeColor = r.status === 'resolved' ? 'bg-[#98FF98]' : (r.match_count > 0 ? 'bg-[#98FF98]' : (r.report_type === 'lost' ? 'bg-[#FF3E72] text-white' : 'bg-[#FFD700]'));
           
           return {

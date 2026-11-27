@@ -16,6 +16,7 @@ import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.j
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { buildProcedural } from "./procedural";
 import { buildArchive } from "./archive";
+import { hasWebGL } from "@/lib/webgl";
 
 export type FrameInfo = {
   focus: { x: number; y: number; w: number; h: number; visible: boolean };
@@ -353,8 +354,25 @@ export function createStoryScene({ canvas, container, compact, reducedMotion, on
   });
 
   let disposed = false;
+  // Compile shaders off the main thread (KHR_parallel_shader_compile) against the scene's lights,
+  // so the first frame that draws the new object doesn't stall waiting on the driver.
+  // The glass (transmission) in the camera and sunglasses makes three.js also draw opaque objects
+  // into an offscreen linear target, which needs a second shader variant per material: start those
+  // first (compile() only queues them), then wait for the on-screen variants.
+  const offscreen = track(new THREE.WebGLRenderTarget(1, 1));
+  const precompile = (o: THREE.Object3D) => {
+    try {
+      const prev = renderer.getRenderTarget();
+      renderer.setRenderTarget(offscreen);
+      renderer.compile(o, camera, scene);
+      renderer.setRenderTarget(prev);
+    } catch { /* fall back to compiling at first draw */ }
+    return renderer.compileAsync(o, camera, scene).catch(() => o);
+  };
   const load = (file: string, name: string) =>
-    loader.loadAsync(`/models/${file}`).then((g) => {
+    loader.loadAsync(`/models/${file}`).then(async (g) => {
+      if (disposed) return null;
+      await precompile(g.scene);
       if (disposed) return null;
       trackScene(g.scene);
       const o = addObj(name, g.scene, false);
@@ -395,7 +413,8 @@ export function createStoryScene({ canvas, container, compact, reducedMotion, on
     tagGroup.scale.setScalar(0.55);
     tagGroup.rotation.set(0.1, -0.3, 0.18);
     tagGroup.traverse((o) => (o.castShadow = true));
-    hero.pivot.add(tagGroup);
+    const pivot = hero.pivot;
+    precompile(tagGroup).then(() => { if (!disposed) pivot.add(tagGroup); });
   }
 
   function buildInstances(model: THREE.Object3D) {
@@ -880,14 +899,18 @@ export function createStoryScene({ canvas, container, compact, reducedMotion, on
 
   // ---------------------------------------------------------------- loop
   let raf = 0, running = false, last = performance.now();
-  const renderOnce = () => { update(0); renderer.render(scene, camera); };
+  // No draws until the base scene's shaders are compiled: a draw before then makes three.js
+  // wait on the driver synchronously, which froze the page for seconds at load.
+  let ready = false;
+  const renderOnce = () => { update(0); if (ready) renderer.render(scene, camera); };
   const frame = (now: number) => {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     update(dt);
-    renderer.render(scene, camera);
+    if (ready) renderer.render(scene, camera);
     raf = requestAnimationFrame(frame);
   };
+  precompile(scene).then(() => { if (disposed) return; ready = true; if (!running) renderOnce(); });
   const setActive = (on: boolean) => {
     if (on && !running) { running = true; last = performance.now(); raf = requestAnimationFrame(frame); }
     else if (!on && running) { running = false; cancelAnimationFrame(raf); }
@@ -913,8 +936,5 @@ export function createStoryScene({ canvas, container, compact, reducedMotion, on
 }
 
 export function webglAvailable(): boolean {
-  try {
-    const c = document.createElement("canvas");
-    return !!(window.WebGLRenderingContext && (c.getContext("webgl2") || c.getContext("webgl")));
-  } catch { return false; }
+  return hasWebGL();
 }
