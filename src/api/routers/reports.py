@@ -11,6 +11,7 @@ from src.api.schemas import RetrievalQuery
 from src.api.auth import get_optional_user
 from src.api.services.privacy import finder_contact, image_for_viewer, viewer_match
 from src.api.services.report_cleanup import purge_report
+from src.api.services import custody
 import logging
 
 log = logging.getLogger(__name__)
@@ -54,11 +55,27 @@ def create_report(
             }
         )
     
+    db_report = insert_report(db, report, current_user)
+    # Found items start their physical-custody record with the finder (no-op before migration).
+    custody.start_custody(db, db_report, current_user)
+    db.commit()
+    db.refresh(db_report)
+
+    index_and_auto_match(db, db_report)
+    return db_report
+
+
+def insert_report(db: Session, report: schemas.ReportCreate, user: models.User) -> models.Report:
+    """Add a report (and its new ItemInstance) to the session and flush. Does not commit.
+
+    The single way reports are created, shared by the student form (POST /reports) and the campus
+    staff form (POST /campus/found-reports), so both feed the same indexing and matching.
+    """
     # Architecture: Always create a new ItemInstance when a new Report is filed.
     db_item = models.ItemInstance()
     db.add(db_item)
     db.flush() # flush to get the item_instance_id
-    
+
     report.image_reference = to_browser_image(report.image_reference)
     category, attributes = _normalized_category_and_attributes(report.item_category, report.attributes)
     db_report = models.Report(
@@ -69,13 +86,10 @@ def create_report(
         image_reference=report.image_reference,
         attributes=attributes,
         location=report.location,
-        user_id=current_user.id
+        user_id=user.id
     )
     db.add(db_report)
-    db.commit()
-    db.refresh(db_report)
-    
-    index_and_auto_match(db, db_report)
+    db.flush()
     return db_report
 
 
@@ -106,10 +120,14 @@ def index_and_auto_match(db: Session, db_report: models.Report) -> dict:
 
     if not has_image and not db_report.description:
         return outcome
+    from src.api.services.context_match import report_context
+    ctx = report_context(db_report)  # where + when it was lost / found
     try:
         result = run_search(RetrievalQuery(image=image if has_image else None, text=db_report.description,
                                            top_k=5, query_type=db_report.report_type,
-                                           exclude_report_id=db_report.report_id), service, db)
+                                           exclude_report_id=db_report.report_id,
+                                           location=ctx.place or None,
+                                           event_at=ctx.when.isoformat() if ctx.when else None), service, db)
     except Exception:
         log.exception("Auto-match search for report %s failed", db_report.report_id)
         return outcome

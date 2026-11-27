@@ -3,7 +3,12 @@
  "image": {
   "center": 0.86,
   "slope": 25.0,
-  "rotations": [0, 90, 180, 270]
+  "rotations": [
+   0,
+   90,
+   180,
+   270
+  ]
  },
  "description": {
   "weight": 4.0,
@@ -18,5 +23,17 @@
  "why": "The old reranker (models/reranker_calibration.pkl, fitted on same-video Objectron frames) weights M4-C cosine at 9.6 and needs M4-C >= 0.88 to reach 0.90. Real photos of the same object taken in different sessions give M4-C 0.46-0.60, and M4-C ranked a different laptop above the true one, so every real pair was capped at about 0.15-0.40. This scorer uses SigLIP2 only (best single model on CO3D too: R@1 0.75 vs M4-C 0.61), takes the best of four query rotations, and lets the backend add a description-vs-description score.",
  "evidence": "2026-11-23, 4 HP-laptop photos (3 same object) + 2 MacBook photos + 1 backpack from app.db. Rotation-max SigLIP: same object 0.85-0.90, other laptops 0.80-0.91, other category 0.65-0.70. Image evidence therefore says 'same kind of item', not 'this exact item'; the description term carries instance identity.",
  "status": "PROVISIONAL: hand-set on 7 photos, not a calibration. Refit on campus pairs (docs/campus_validation/) when collected.",
- "rollback": "env ML_SCORER=reranker restores the old reranker on the ML side; env DESCRIPTION_FUSION=0 disables the backend description term."
+ "rollback": "env ML_SCORER=reranker restores the old reranker on the ML side; env DESCRIPTION_FUSION=0 disables the backend description term.",
+ "context": {
+  "place_weight": 1.2,
+  "place_neutral": 0.25,
+  "time_conflict_penalty": 2.5,
+  "time_conflict_tolerance_hours": 12,
+  "time_close_bonus": 0.3,
+  "close_days": 3,
+  "stale_penalty": 0.5,
+  "stale_days": 60,
+  "why": "Location and time context (src/api/services/context_match.py), fused in log-odds after the description term. A found item turning up before it was lost is physically impossible (strong penalty); same place / soon after is supporting evidence (small boost); a different place is only a weak penalty because people carry items around.",
+  "status": "PROVISIONAL: hand-set on 2026-11-27, not calibrated. Refit with the campus pairs (docs/campus_validation/). Rollback: env CONTEXT_FUSION=0."
+ }
 }

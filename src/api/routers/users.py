@@ -4,11 +4,13 @@ from typing import List
 from src.api import models, schemas
 from src.api.database import get_db
 from src.api.auth import get_current_user
+from src.api.services import custody
 
 router = APIRouter()
 
 @router.get("/me")
-def get_current_user_profile(current_user: models.User = Depends(get_current_user)):
+def get_current_user_profile(current_user: models.User = Depends(get_current_user),
+                             db: Session = Depends(get_db)):
     """Retrieve the currently authenticated user's profile."""
     return {
         "id": current_user.id,
@@ -17,6 +19,11 @@ def get_current_user_profile(current_user: models.User = Depends(get_current_use
         "display_name": current_user.display_name,
         # the staff area (frontend AuthContext) decides whether to show the dashboard from this
         "is_admin": current_user.is_admin,
+        # Server-side roles, for what the frontend shows. Every endpoint re-checks them itself.
+        "roles": {
+            "moderator": custody.is_moderator(current_user),
+            "campus_staff": custody.is_campus_staff(db, current_user),
+        },
         "created_at": current_user.created_at
     }
 

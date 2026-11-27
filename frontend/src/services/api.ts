@@ -8,6 +8,8 @@ export interface ReportCreate {
   description?: string;
   location?: string;
   image_reference?: string;
+  /** Structured context, e.g. { event_at: ISO time lost/found, place } (used by context matching). */
+  attributes?: Record<string, unknown>;
 }
 
 export interface RetrievalQuery {
@@ -17,6 +19,9 @@ export interface RetrievalQuery {
   /** 'lost' (default): search open FOUND reports. 'found': search open LOST reports. */
   query_type?: 'lost' | 'found';
   exclude_report_id?: string;
+  /** Where and when it was lost/found; scored against each candidate's place and time. */
+  location?: string;
+  event_at?: string;
 }
 
 export interface RetrievalResultItem {
@@ -34,6 +39,9 @@ export interface RetrievalResultItem {
   /** Only sent to matched lost owners, approved claimants and staff. */
   finder_email?: string | null;
   finder_name?: string | null;
+  /** Why it matched: shared description details, and the place/time reasons. */
+  match_evidence?: string[] | null;
+  context_evidence?: string[] | null;
 }
 
 export interface RetrievalResult {

@@ -25,6 +25,10 @@ def purge_report(db: Session, report: models.Report) -> None:
     ).delete(synchronize_session=False)
     db.query(models.Claim).filter(models.Claim.report_id == rid).delete(synchronize_session=False)
     db.query(models.ReportEmbedding).filter(models.ReportEmbedding.report_id == rid).delete(synchronize_session=False)
+    from src.api.services.custody import schema_ready
+    if schema_ready(db):  # Milestone 2 tables (absent on a database that has not been migrated)
+        db.query(models.CustodyEvent).filter(models.CustodyEvent.report_id == rid).delete(synchronize_session=False)
+        db.query(models.CustodyRecord).filter(models.CustodyRecord.report_id == rid).delete(synchronize_session=False)
 
     # the bulk deletes bypassed the session; drop any stale related objects before deleting
     db.expire(report)

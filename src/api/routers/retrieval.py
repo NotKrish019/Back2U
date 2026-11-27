@@ -6,7 +6,7 @@ from typing import Optional
 from src.api.schemas import RetrievalQuery, RetrievalResult, RetrievalResultItem
 from src.api.services.retrieval_service import (QueryRejected, RetrievalService,
                                                 RealRetrievalService)
-from src.api.services import description_match, matching
+from src.api.services import context_match, description_match, matching
 from src.api.services.privacy import finder_contact, image_for_viewer
 from src.api.database import get_db
 from src.api.auth import get_optional_user
@@ -94,18 +94,25 @@ def run_search(query: RetrievalQuery, service: RetrievalService, db: Session,
 
     perception_decision = (ml_result.perception or {}).get("decision")
     fuse_desc = description_match.fusion_enabled()
+    # Where and when the item was lost / found (location + time context).
+    query_ctx = context_match.context_of(query.location, None, None, query.event_at) \
+        if context_match.fusion_enabled() else None
     enriched = []
     for item in ml_result.results:
         report = targets.get(item.item_instance_id)
         # Defence in depth: re-check against the live DB row, never trust the ML side alone.
         if not matching.is_eligible_target(report, query.query_type, query.exclude_report_id):
             continue
-        # The image models recognise the kind of item; the descriptions identify the item.
+        # The image models recognise the kind of item; the descriptions identify the item;
+        # the place and time say whether the circumstances fit.
         desc = description_match.compare(query.text, report.description) if fuse_desc else None
         score = description_match.fuse(item.similarity_score, desc)
+        ctx = (context_match.compare_query(query.query_type, query_ctx, context_match.report_context(report))
+               if query_ctx is not None and not query_ctx.empty else None)
+        score = context_match.fuse(score, ctx)
         decision = (description_match.decide(score, item.decision, perception_decision,
                                              query_mode=ml_result.mode)
-                    if desc is not None else item.decision)
+                    if (desc is not None or (ctx is not None and ctx.logit != 0)) else item.decision)
         image_ref, blurred = image_for_viewer(report, viewer, db)
         contact = finder_contact(report, viewer, db) or {}
         enriched.append(RetrievalResultItem(
@@ -116,6 +123,8 @@ def run_search(query: RetrievalQuery, service: RetrievalService, db: Session,
             image_score=item.similarity_score,
             description_score=desc.score if desc else None,
             match_evidence=desc.shared if desc else None,
+            context_evidence=ctx.evidence if ctx else None,
+            context_adjustment=ctx.logit if ctx else None,
             rank=len(enriched) + 1,
             decision=decision,
             visual_score=item.visual_score,

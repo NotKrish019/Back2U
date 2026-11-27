@@ -186,6 +186,7 @@ export default function StaffDashboard() {
           <span className="st-head__date">{today}</span>
           <span className="st-live">{stamp ? `Live · synced ${stamp.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : 'Connecting…'}</span>
           <B2Button variant="ghost" size="sm" onClick={() => { setLoading(true); load(); }} icon={<RefreshCw size={15} />}>Refresh</B2Button>
+          <B2Button variant="ghost" size="sm" href="/staff/custody">Custody desk</B2Button>
         </div>
       </header>
 

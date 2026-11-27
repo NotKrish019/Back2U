@@ -77,3 +77,27 @@ Diagnosis: the reranker needed M4-C ≥ 0.88 to reach 0.90, but cross-session ph
 ## Campus
 
 **NOT COLLECTED.** Protocol, schema, consent form and evaluation script are ready: `docs/campus_validation/PROTOCOL.md` and `scripts/evaluation/campus_eval.py`. Running the script without photos prints `NOT_COLLECTED` and exits with code 2.
+
+## Location + time context added to matching (2026-11-27)
+
+Before this change, matching used only the photo (SigLIP2 rotation-max) and lost-vs-found description overlap. Location and time were stored and shown, but never scored. `src/api/services/context_match.py` now adds both, in log-odds after the description term. Weights are in `configs/instance_score.json` → `context`: hand-set, **not calibrated**; rollback with `CONTEXT_FUSION=0`.
+
+- **Same place:** supporting evidence (small boost).
+- **Different place:** weak penalty, because people carry items around.
+- **Found more than 12 h *before* it was lost:** strong penalty (physically impossible).
+- **Found within 3 days after:** small boost.
+- **Found more than 60 days after:** small penalty.
+
+New reports store the time as structured data (`attributes.event_at`). For older reports, the date is read from the "(date, time)" suffix of the location only when it is unambiguous; the filing time settles day/month order.
+
+Live backend, same app.db reports as above, image + description query, before → after adding place/time:
+
+| Pair | image + description | + place/time | Reason shown |
+|---|---:|---:|---|
+| found HP → lost HP ("5th floor") | 0.878 candidate | **0.960** candidate | same place (5th, floor); found 50 min after it was lost |
+| found HP → lost HP (charger photo) | 0.739 candidate | **0.904** candidate | same place (5th, floor, lab); found 45 min after |
+| lost HP (charger photo) → found HP | 0.623 review | **0.846** candidate | same as above |
+| lost MacBook → found HP | 0.114 reject | **0.087** reject | different place; found 48 days after it was lost |
+| lost backpack → found HP | 0.003 reject | 0.002 reject | different place |
+
+n = 4 real items. This is a sanity check that the context term moves scores in the right direction, not an accuracy measurement. All three true pairs here share the same place and time, so context can only help them; a true pair found somewhere else would lose a little. Refit on campus pairs.

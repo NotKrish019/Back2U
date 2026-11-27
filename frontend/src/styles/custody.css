@@ -1,0 +1,52 @@
+/* Milestone 2: campus staff form + custody lists. Built on the b2 design tokens (b2.css). */
+
+/* campus found-item form: photo beside the fields, stacking on narrow screens */
+.b2-campus { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: clamp(32px, 5vw, 80px); align-items: start; }
+.b2-campus__photo { display: grid; gap: 12px; position: sticky; top: 88px; }
+.b2-campus__fields { display: grid; gap: 22px; }
+.b2-campus__pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.b2-campus select.b2-input { appearance: auto; }
+.b2-campus__custody { border: 0; padding: 0; margin: 0; }
+.b2-campus__radio { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border: 1px solid var(--b2-line-strong); border-radius: var(--b2-r-1); background: var(--b2-bone); cursor: pointer; }
+.b2-campus__radio:has(input:checked) { border-color: var(--b2-ink); box-shadow: inset 0 0 0 1px var(--b2-ink); }
+.b2-campus__radio input { margin-top: 4px; accent-color: var(--b2-ink); }
+.b2-campus__radio span { display: grid; gap: 2px; }
+.b2-campus__radio small { color: var(--b2-graphite); font-size: 0.82rem; }
+.b2-campus__actions { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; }
+@media (max-width: 900px) {
+  .b2-campus { grid-template-columns: 1fr; }
+  .b2-campus__photo { position: static; }
+}
+@media (max-width: 480px) { .b2-campus__pair { grid-template-columns: 1fr; } }
+
+/* custody lists (finder's hand-overs page and the office desk) */
+.b2-custody { list-style: none; padding: 0; margin: 24px 0 0; display: grid; gap: 20px; }
+.b2-custody__item { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 24px; padding: 20px; border: 1px solid var(--b2-line-strong); border-radius: var(--b2-r-1); background: var(--b2-bone); }
+.b2-custody__media { aspect-ratio: 1 / 1; overflow: hidden; }
+.b2-custody__media img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.b2-custody__body { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.b2-custody__top { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+.b2-custody__title { font-size: 1.25rem; font-weight: 500; text-transform: capitalize; }
+.b2-custody__ref { font-size: 0.78rem; color: var(--b2-mute); }
+.b2-custody__meta { font-size: 0.86rem; color: var(--b2-graphite); line-height: 1.5; overflow-wrap: anywhere; }
+.b2-custody__note { font-size: 0.86rem; color: var(--b2-graphite); line-height: 1.5; }
+.b2-custody__steps { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.b2-custody__steps li { font-size: 0.72rem; line-height: 1.3; padding-top: 8px; border-top: 3px solid var(--b2-line-strong); color: var(--b2-mute); }
+.b2-custody__steps li[data-done="true"] { border-top-color: var(--b2-ink); color: var(--b2-graphite); }
+.b2-custody__steps li[data-current="true"] { color: var(--b2-ink); font-weight: 500; }
+.b2-custody__actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.b2-custody__actions .b2-input { flex: 1 1 200px; min-height: 40px; }
+.b2-custody__history summary { cursor: pointer; font-size: 0.86rem; color: var(--b2-graphite); }
+.b2-custody__history ol { margin: 10px 0 0; padding-left: 18px; display: grid; gap: 6px; font-size: 0.84rem; color: var(--b2-graphite); }
+.b2-custody__filters { display: flex; gap: 8px; flex-wrap: wrap; }
+.b2-custody__filters .b2-tag { cursor: pointer; }
+.b2-custody__filters .b2-tag[data-active="true"] { background: var(--b2-ink); border-color: var(--b2-ink); color: var(--b2-bone); }
+.b2-custody__grant { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; gap: 10px; align-items: center; }
+.b2-custody__staff { list-style: none; padding: 0; display: grid; gap: 10px; }
+.b2-custody__staff li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto; gap: 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--b2-line); }
+@media (max-width: 700px) {
+  .b2-custody__item { grid-template-columns: 1fr; }
+  .b2-custody__media { aspect-ratio: 4 / 3; }
+  .b2-custody__steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .b2-custody__grant, .b2-custody__staff li { grid-template-columns: 1fr; }
+}

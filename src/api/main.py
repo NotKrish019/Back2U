@@ -1,7 +1,7 @@
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
-from src.api.routers import retrieval, reports, users, claims, admin
+from src.api.routers import retrieval, reports, users, claims, admin, custody
 from src.api.database import engine, get_db
 from sqlalchemy.orm import Session
 from sqlalchemy import text
@@ -53,6 +53,12 @@ app.include_router(
 
 app.include_router(
     admin.router,
+    prefix=f"{settings.API_V1_STR}",
+)
+
+# Milestone 2: campus staff reporter form, custody tracking, campus-staff role management
+app.include_router(
+    custody.router,
     prefix=f"{settings.API_V1_STR}",
 )
 

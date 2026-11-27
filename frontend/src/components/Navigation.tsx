@@ -7,14 +7,8 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ArrowUpRight, Menu, X } from "lucide-react";
 import AccountMenu from "./AccountMenu";
 import { Wordmark } from "./brand/primitives";
-
-const NAV_ITEMS = [
-  { label: "Search", href: "/search" },
-  { label: "Browse found", href: "/browse" },
-  { label: "Report lost", href: "/report/lost" },
-  { label: "Report found", href: "/report/found" },
-  { label: "My reports", href: "/reports" },
-];
+import { BASE_NAV, roleNav } from "@/lib/custody";
+import { useViewerRoles } from "@/lib/useViewerRoles";
 
 const isActive = (pathname: string, href: string) => pathname === href || pathname.startsWith(href + "/");
 
@@ -23,6 +17,9 @@ export default function Navigation() {
   const reduce = useReducedMotion();
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
+  // Role-specific links (campus staff reporter, moderator) come from the server's /users/me.
+  const { roles } = useViewerRoles();
+  const NAV_ITEMS = [...BASE_NAV, ...roleNav(roles)];
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 8);

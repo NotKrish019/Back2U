@@ -114,8 +114,13 @@ function SearchFlowContent() {
   const [image, setImage] = useState<string>("");
   const [itemName, setItemName] = useState("");
   const [description, setDescription] = useState(initialQuery);
-  const [location, setSearchLocation] = useState("");
-  const [date, setDate] = useState<Date | null>(null);
+  // Place and time handed over by Report Lost (?loc=&at=), so the search uses them too.
+  const [location, setSearchLocation] = useState(searchParams.get('loc') || "");
+  const [date, setDate] = useState<Date | null>(() => {
+    const at = searchParams.get('at');
+    const d = at ? new Date(at) : null;
+    return d && !Number.isNaN(d.getTime()) ? d : null;
+  });
   const [errors, setErrors] = useState<{name?: boolean, desc?: boolean, loc?: boolean, date?: boolean}>({});
   const datePickerRef = useRef<DatePicker>(null);
 
@@ -178,7 +183,8 @@ function SearchFlowContent() {
             item_category: itemName,
             description: description,
             location: `${location} (${date?.toLocaleString()})`,
-            image_reference: image || ""
+            image_reference: image || "",
+            attributes: { event_at: date?.toISOString(), place: location.trim() },
           };
           try {
             await api.createReport(formData);
@@ -200,6 +206,9 @@ function SearchFlowContent() {
           text: description.trim() || undefined,
           top_k: 6,
           query_type: 'lost',  // a lost-item search only ever returns open FOUND reports
+          // where and when it was lost: compared with each found item's place and time
+          location: location.trim() || undefined,
+          event_at: date ? date.toISOString() : undefined,
         });
         if (cancelled) return;
         // Clear the hand-over only once results arrive (dev-mode effects can run twice).

@@ -83,3 +83,63 @@ class ReportEmbedding(Base):
     model_version = Column(String, nullable=False)
     # vector_data will be added via pgvector once ML dimension is finalized
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+# --------------------------------------------------------------------------- Milestone 2
+# Campus Staff Reporter role and physical custody tracking. New tables only (alembic revision
+# b7c1a2e9f0d3): existing tables are untouched, so nothing here changes how users, reports or
+# claims are stored. See src/api/services/custody.py and docs/CUSTODY.md.
+
+class UserRole(Base):
+    """A role granted to a user by a moderator. Active while ``revoked_at`` is NULL.
+
+    Moderator authority stays on ``User.is_admin`` and is never granted through this table.
+    """
+    __tablename__ = "user_roles"
+
+    role_id = Column(String, primary_key=True, index=True, default=lambda: f"role_{uuid.uuid4().hex[:8]}")
+    user_id = Column(String, ForeignKey("users.id"), index=True, nullable=False)
+    role = Column(String, nullable=False)  # "campus_staff"
+    granted_by_user_id = Column(String, ForeignKey("users.id"), nullable=True)
+    verification_note = Column(Text, nullable=True)  # how the moderator verified the employee
+    granted_at = Column(DateTime(timezone=True), server_default=func.now())
+    revoked_by_user_id = Column(String, ForeignKey("users.id"), nullable=True)
+    revoked_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class CustodyRecord(Base):
+    """Current physical custody of a found item (one row per found report).
+
+    Separate from ``Report.status`` (open / resolved / closed), which is about the report and the
+    ownership decision, not about who is physically holding the item.
+    """
+    __tablename__ = "custody_records"
+
+    report_id = Column(String, ForeignKey("reports.report_id"), primary_key=True)
+    reporter_user_id = Column(String, ForeignKey("users.id"), index=True, nullable=True)
+    reporter_role = Column(String, nullable=False)  # student | campus_staff | moderator (at filing time)
+    discovered_at = Column(DateTime(timezone=True), nullable=True)
+    state = Column(String, nullable=False, index=True)  # WITH_FINDER | HANDED_OVER | RECEIVED_BY_OFFICE | RETURNED_TO_OWNER
+    office = Column(String, nullable=True)  # Lost & Found office named at handover / receipt
+    received_by_user_id = Column(String, ForeignKey("users.id"), nullable=True)
+    received_at = Column(DateTime(timezone=True), nullable=True)
+    returned_by_user_id = Column(String, ForeignKey("users.id"), nullable=True)
+    returned_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class CustodyEvent(Base):
+    """Append-only audit trail of custody transitions. Rows are never updated or deleted
+    except when the report itself is purged."""
+    __tablename__ = "custody_events"
+
+    event_id = Column(String, primary_key=True, index=True, default=lambda: f"cev_{uuid.uuid4().hex[:10]}")
+    report_id = Column(String, ForeignKey("reports.report_id"), index=True, nullable=False)
+    from_state = Column(String, nullable=True)  # NULL for the first event
+    to_state = Column(String, nullable=False)
+    actor_user_id = Column(String, ForeignKey("users.id"), nullable=False)
+    actor_role = Column(String, nullable=False)  # role the actor acted in: finder | moderator
+    note = Column(Text, nullable=True)
+    office = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), index=True)

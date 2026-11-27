@@ -134,7 +134,9 @@ export default function ReportFlow({ type }: { type: 'lost' | 'found' }) {
         item_category: form.item,
         description: form.details,
         location: `${form.location} (${form.date?.toLocaleString()})`,
-        image_reference: form.image
+        image_reference: form.image,
+        // structured where/when for context matching (the text above stays for display)
+        attributes: { event_at: form.date?.toISOString(), place: form.location.trim() },
       };
       await api.createReport(formData);
 
@@ -143,7 +145,8 @@ export default function ReportFlow({ type }: { type: 'lost' | 'found' }) {
         try {
           if (form.image.startsWith('data:image')) sessionStorage.setItem('back2u:lostQueryImage', form.image);
         } catch { /* storage full or unavailable: /search falls back to text-only */ }
-        router.push(`/search?desc=${encodeURIComponent(form.item + ' ' + form.details)}`);
+        const ctx = `&loc=${encodeURIComponent(form.location.trim())}&at=${encodeURIComponent(form.date?.toISOString() || '')}`;
+        router.push(`/search?desc=${encodeURIComponent(form.item + ' ' + form.details)}${ctx}`);
       } else {
         setSubmitted(true);
         window.scrollTo({ top: 0, behavior: reduce ? "auto" : "smooth" });
@@ -192,6 +195,7 @@ export default function ReportFlow({ type }: { type: 'lost' | 'found' }) {
                 <p className="b2-rj__lead">Thanks for helping a campus item find its way home. We&rsquo;ll keep you posted if someone recognises it.</p>
                 <div className="flex flex-wrap gap-3 mt-3">
                   <B2Button href="/reports" size="lg" icon={<ArrowRight size={18} />}>View my reports</B2Button>
+                  {type === 'found' && <B2Button href="/custody" size="lg" variant="ghost">Track hand-over</B2Button>}
                   <B2Button href="/" size="lg" variant="ghost">Back to home</B2Button>
                 </div>
               </div>

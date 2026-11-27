@@ -51,6 +51,9 @@ class RetrievalQuery(BaseModel):
     # a FOUND report is matched against LOST reports. See src/api/services/matching.py.
     query_type: Literal["lost", "found"] = "lost"
     exclude_report_id: Optional[str] = None
+    # Circumstances of the loss/find, scored against each candidate's (context_match.py).
+    location: Optional[str] = Field(None, max_length=300)
+    event_at: Optional[str] = Field(None, max_length=64)  # ISO 8601: when it was lost / found
 
 class RetrievalResultItem(BaseModel):
     item_instance_id: str
@@ -62,6 +65,8 @@ class RetrievalResultItem(BaseModel):
     image_score: Optional[float] = None        # ML image probability before description fusion
     description_score: Optional[float] = None  # lost vs found description overlap (0..1)
     match_evidence: Optional[List[str]] = None # shared description terms, e.g. ["brand hp", "logo"]
+    context_evidence: Optional[List[str]] = None  # where/when reasons, e.g. ["same place (lab, 5th)", "found 50 min after it was lost"]
+    context_adjustment: Optional[float] = None    # log-odds added by location + time (0 = no effect)
 
     # Enriched application data (supplied by backend, not ML)
     report_id: Optional[str] = None

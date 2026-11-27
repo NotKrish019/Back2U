@@ -28,6 +28,11 @@ export function ResultCard({ item, primary = false, onClick, index = 0, feature 
   const score: number | null = typeof item.similarity_score === "number" ? item.similarity_score : null;
   const strong = score !== null && score > STRONG_MATCH;
   const rank: number = item.rank ?? index + 1;
+  // The evidence behind the score: shared description details, then place and time.
+  const why: string[] = [
+    ...(item.match_evidence?.length ? [`shared: ${item.match_evidence.slice(0, 4).join(", ")}`] : []),
+    ...(item.context_evidence || []),
+  ];
 
   // Depth hover: a few degrees of pointer-driven tilt on the image plate only (fine pointers).
   const onMove = (e: React.PointerEvent) => {
@@ -82,6 +87,7 @@ export function ResultCard({ item, primary = false, onClick, index = 0, feature 
         <dl className="b2-result__meta">
           <div><dt className="b2-label">Where</dt><dd>{place}</dd></div>
           {when && <div><dt className="b2-label">When</dt><dd className="b2-num">{when}</dd></div>}
+          {why.length > 0 && <div><dt className="b2-label">Why</dt><dd>{why.join(" · ")}</dd></div>}
         </dl>
 
         {score !== null && (
