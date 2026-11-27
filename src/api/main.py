@@ -72,7 +72,7 @@ def health_check(db: Session = Depends(get_db)):
 @app.on_event("startup")
 def prefetch_login_keys_on_startup():
     """Fetch Google's Firebase signing keys once at startup so the first login isn't slow."""
-    if settings.ENVIRONMENT not in ("development", "test") and not os.getenv("GOOGLE_APPLICATION_CREDENTIALS"):
+    if settings.ENVIRONMENT != "test" and not os.getenv("GOOGLE_APPLICATION_CREDENTIALS"):
         from src.api.auth import prefetch_firebase_certs
         prefetch_firebase_certs()
 

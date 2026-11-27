@@ -23,12 +23,9 @@ function AdminGate({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
 
+  // No client-side bypass: the gate always follows the signed-in user's staff role. (The backend
+  // enforces staff access on every /admin endpoint regardless; this only decides what renders.)
   useEffect(() => {
-    // Test mode bypass for Playwright
-    if (typeof window !== 'undefined' && window.localStorage.getItem('TEST_MODE') === 'true') {
-      return;
-    }
-
     if (!loading) {
       if (!user && pathname !== '/staff/login') {
         router.push('/staff/login');
@@ -36,10 +33,7 @@ function AdminGate({ children }: { children: React.ReactNode }) {
     }
   }, [user, loading, router, pathname]);
 
-  // For testing bypass
-  const isTestMode = typeof window !== 'undefined' && window.localStorage.getItem('TEST_MODE') === 'true';
-
-  if (loading && !isTestMode) {
+  if (loading) {
     return (
       <div className="st-gate" aria-busy="true">
         <div className="st-gate__inner">
@@ -54,7 +48,7 @@ function AdminGate({ children }: { children: React.ReactNode }) {
     return <>{children}</>;
   }
 
-  if (!isAdmin && !isTestMode) {
+  if (!isAdmin) {
     return (
       <div className="st-gate">
         <div className="st-gate__inner">

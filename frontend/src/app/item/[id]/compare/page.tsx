@@ -1,158 +1,234 @@
 'use client';
 
-import { use, useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Check, ChevronLeft, ChevronRight, ShieldCheck } from 'lucide-react';
-import { SectionLabel, PageTop, Button } from '../../../report/lost/ManusUILab';
-import { api, ReportOut } from '@/services/api';
-import GlobalMeshBackground from "@/components/ui/GlobalMeshBackground";
-import FinderContact from "@/components/FinderContact";
-import '../../../report/lost/report.css';
+import { api, ClaimOut, ReportOut } from '@/services/api';
+import { auth } from '@/lib/firebase/config';
+import FinderContact from '@/components/FinderContact';
+import { B2Button, Eyebrow, SafeImg, prettyName, resolveImage } from '@/components/brand/primitives';
+import { ClaimError, claimErrorMessage, claimStatusCopy } from '@/lib/claimMessages';
+
+/** The claim to show for this report: an active one (pending/approved) wins over a denied one. */
+function pickClaim(claims: ClaimOut[], reportId: string): ClaimOut | null {
+  const mine = claims.filter((c) => c.report_id === reportId);
+  return mine.find((c) => c.status === 'pending' || c.status === 'approved') ?? mine[mine.length - 1] ?? null;
+}
 
 export default function ComparePage({ params }: { params: { id: string } }) {
   const { id } = params;
   const router = useRouter();
-  const [value, setValue] = useState(52);
-  const [choice, setChoice] = useState<"mine" | "not" | "claiming" | null>(null);
-  const [proofText, setProofText] = useState("");
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  
+  const [value, setValue] = useState(50);
+
   const [item, setItem] = useState<ReportOut | null>(null);
-  const [yourPhoto, setYourPhoto] = useState<string | null>(null);
+  const [yourPhotoRef, setYourPhotoRef] = useState<string | null>(null);
+  const [myClaim, setMyClaim] = useState<ClaimOut | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  const [mode, setMode] = useState<'idle' | 'claiming' | 'not'>('idle');
+  const [proofText, setProofText] = useState('');
+  const [proofMissing, setProofMissing] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [claimError, setClaimError] = useState<ClaimError | null>(null);
+
   useEffect(() => {
-    api.getReport(id)
-      .then(async (res) => {
+    let cancelled = false;
+    (async () => {
+      try {
+        // The backend decides which photo this viewer may see (original or blurred derivative).
+        const res = await api.getReport(id);
+        if (cancelled) return;
         setItem(res);
         // "Your photo" is the viewer's own lost report that the system matched to this item.
         if (res.viewer_lost_report_id) {
           try {
             const mine = await api.getReport(res.viewer_lost_report_id);
-            setYourPhoto(mine.image_reference || null);
-          } catch { /* fall back to the placeholder */ }
+            if (!cancelled) setYourPhotoRef(mine.image_reference || null);
+          } catch { /* fall back to the single-photo view */ }
         }
-      })
-      .catch(err => setError("Failed to load report."))
-      .finally(() => setLoading(false));
+        // Only signed-in viewers can have claims (getReport above already waited for the session).
+        const claims = auth.currentUser ? await api.getMyClaims().catch(() => [] as ClaimOut[]) : [];
+        if (!cancelled) setMyClaim(pickClaim(claims, res.report_id));
+      } catch {
+        if (!cancelled) setError("We couldn't load this report. It may have been removed.");
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
   }, [id]);
 
-  if (loading) {
-    return <div style={{ minHeight: '60vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>Loading comparison...</div>;
-  }
+  const submitClaim = async () => {
+    if (!proofText.trim()) { setProofMissing(true); return; }
+    setProofMissing(false);
+    setClaimError(null);
+    setSubmitting(true);
+    try {
+      const claim = await api.createClaim({ report_id: id, proof_text: proofText.trim() });
+      setMyClaim(claim);
+      setMode('idle');
+      setProofText('');
+    } catch (err) {
+      setClaimError(claimErrorMessage(err));
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
-  if (error || !item) {
+  if (loading) {
     return (
-      <div className="page-shell compare-page" style={{ textAlign: 'center', padding: '4rem 2rem' }}>
-        <h2>Report not found</h2>
-        <p>{error}</p>
-        <div style={{ marginTop: '2rem' }}>
-          <Button onClick={() => router.push(`/item/${id}`)} variant="solid">Back to report</Button>
+      <div className="b2-page">
+        <div className="b2-container b2-compare" aria-busy="true">
+          <div className="b2-plate b2-skeleton b2-compare__stage" />
+          <div className="grid gap-4 content-start pt-6">
+            <div className="b2-skeleton" style={{ height: 14, width: 120 }} />
+            <div className="b2-skeleton" style={{ height: 56, width: '70%' }} />
+            <div className="b2-skeleton" style={{ height: 14, width: '90%' }} />
+          </div>
         </div>
       </div>
     );
   }
 
+  if (error || !item) {
+    return (
+      <div className="b2-page">
+        <div className="b2-container b2-empty" style={{ paddingTop: 96 }}>
+          <span className="b2-label">Report not found</span>
+          <h1 className="b2-display b2-d2">We couldn&rsquo;t open this comparison.</h1>
+          <p className="b2-body">{error}</p>
+          <B2Button onClick={() => router.push('/browse')}>Browse found items</B2Button>
+        </div>
+      </div>
+    );
+  }
+
+  const reported = resolveImage(item.image_reference);
+  const yours = resolveImage(yourPhotoRef);
+  const canOverlay = !!reported.src && !!yours.src;
+  const name = prettyName(item.item_category);
+  const status = myClaim ? claimStatusCopy(myClaim.status) : null;
+  const isFound = item.report_type === 'found';
+  const isOpen = item.status === 'open';
+  const mayClaim = isFound && isOpen && (!status || status.canClaimAgain);
+
+  const reportedImg = reported.src && (
+    <div className={`b2-compare__layer${reported.blurred ? ' b2-plate--blur' : ''}`}>
+      <SafeImg src={reported.src} alt={`Reported ${name}`} />
+    </div>
+  );
+
   return (
-    <div className="page-shell compare-page">
-      <GlobalMeshBackground />
-      <PageTop 
-        eyebrow="Compare" 
-        title={<>Could this be<br /><em>yours?</em></>} 
-        intro="Drag the line across the photos. Look for the small details that only you would recognise." 
-        action={<div className="compare-counter"><span>01</span> / 01 <b>COMPARISON</b></div>} 
-      />
-      <section className="compare-layout container-wide">
-        <div className="compare-stage">
-          {item.image_reference ? (
-            <>
-              <img className="compare-image compare-image-back" src={item.image_reference} alt="Reported item" />
-              <div className="compare-image-front" style={{ width: `${value}%` }}>
-                {yourPhoto
-                  ? <img src={yourPhoto} alt="Your lost-item photo" />
-                  : <div style={{ width: '100%', height: '100%', background: '#e9e4da', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem', textAlign: 'center' }}>
-                      No matched lost report of yours with a photo
-                    </div>}
+    <div className="b2-page">
+      <div className="b2-container pt-8 md:pt-12">
+        <button onClick={() => router.push(`/item/${id}`)} className="b2-back"><ArrowLeft size={16} /> Back to item</button>
+      </div>
+
+      <section className="b2-container b2-compare">
+        <div className="b2-compare__media">
+          {canOverlay ? (
+            <div className="b2-plate b2-compare__stage">
+              {reportedImg}
+              <div className="b2-compare__layer" style={{ clipPath: `inset(0 ${100 - value}% 0 0)` }}>
+                <SafeImg src={yours.src!} alt="Your lost-item photo" />
               </div>
-            </>
+              <div className="b2-compare__divider" style={{ left: `${value}%` }} aria-hidden="true">
+                <span className="b2-compare__handle"><ChevronLeft size={14} /><ChevronRight size={14} /></span>
+              </div>
+              <span className="b2-compare__tag b2-compare__tag--left">Your photo</span>
+              <span className="b2-compare__tag b2-compare__tag--right">Reported item</span>
+              <input className="b2-compare__range" aria-label="Slide to compare your photo with the reported item"
+                     type="range" min={0} max={100} value={value} onChange={(e) => setValue(Number(e.target.value))} />
+            </div>
           ) : (
-            <div style={{ width: '100%', height: '100%', background: '#eee', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              No image available for comparison
+            <div className="b2-plate b2-compare__stage">
+              {reportedImg || <span className="b2-noimg">No photo on file</span>}
+              {reported.src && <span className="b2-compare__tag b2-compare__tag--right">Reported item</span>}
             </div>
           )}
-          <div className="compare-divider" style={{ left: `${value}%` }}>
-            <span className="compare-handle"><ChevronLeft size={15} /><ChevronRight size={15} /></span>
-          </div>
-          <span className="compare-label compare-label-left">YOUR PHOTO</span>
-          <span className="compare-label compare-label-right">REPORTED ITEM</span>
-          <input aria-label="Compare images" type="range" min="5" max="95" value={value} onChange={(e) => setValue(Number(e.target.value))} />
+          <p className="b2-compare__caption">
+            {reported.blurred
+              ? 'Photo blurred for privacy. The finder and staff see the original; you will too once the system matches it to your lost report or staff approve your claim.'
+              : canOverlay
+                ? 'Drag across the photos to line up the details.'
+                : 'No matched lost report of yours with a photo, so there is nothing to overlay. Compare against what you remember.'}
+          </p>
         </div>
-        <div className="compare-side">
-          <SectionLabel>Compare Details</SectionLabel>
-          <h2>Small details<br /><em>matter.</em></h2>
-          <div className="similar-list" style={{ marginTop: '1rem', opacity: 0.8 }}>
-             <p>{item.description || "No description provided."}</p>
-          </div>
-          <div style={{ marginTop: '1.25rem' }}>
-            <FinderContact email={item.finder_email} name={item.finder_name} item={item.item_category || undefined} />
-          </div>
-          <div className="compare-vote" style={{ marginTop: '2rem' }}>
-            {choice === "mine" ? (
-              <div className="vote-thanks" style={{ background: 'rgba(233,109,89,.13)', color: 'var(--coral-dark)', padding: '13px' }}>
-                <Check size={18} />
-                Your claim has been submitted to the admin for review!
+
+        <div className="b2-compare__info">
+          <Eyebrow>Compare</Eyebrow>
+          <h1 className="b2-display b2-d2">Could this be <em>yours?</em></h1>
+          <p className="b2-lead">Look for the small details only the owner would know: stickers, scratches, a case, a lock screen.</p>
+
+          <dl className="b2-spec">
+            <div><dt className="b2-label">Item</dt><dd style={{ textTransform: 'capitalize' }}>{name}</dd></div>
+            <div><dt className="b2-label">Finder&rsquo;s notes</dt><dd>{item.description || 'No description provided.'}</dd></div>
+            <div><dt className="b2-label">Reference</dt><dd className="b2-num">{item.report_id}</dd></div>
+          </dl>
+
+          <FinderContact email={item.finder_email} name={item.finder_name} item={name} />
+
+          <div className="b2-compare__claim">
+            {status && (
+              <div className={`b2-compare__status b2-compare__status--${status.tone}`} role="status">
+                <span className="b2-label">{status.label}</span>
+                <p>{status.body}</p>
               </div>
-            ) : choice === "not" ? (
-              <div className="vote-thanks" style={{ background: 'rgba(233,109,89,.13)', color: 'var(--coral-dark)', padding: '13px' }}>
-                <Check size={18} />
-                Got it — we’ll keep looking.
+            )}
+
+            {!isFound ? (
+              <p className="b2-compare__note">This is a lost report. Only found items can be claimed.</p>
+            ) : !isOpen && !status ? (
+              <p className="b2-compare__note">This item has already been returned or closed.</p>
+            ) : !mayClaim ? null : mode === 'not' ? (
+              <div className="b2-compare__status b2-compare__status--pending" role="status">
+                <span className="b2-label"><Check size={13} /> Noted</span>
+                <p>Got it. We&rsquo;ll keep looking. <button className="b2-compare__undo" onClick={() => setMode('idle')}>Undo</button></p>
               </div>
-            ) : choice === "claiming" ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                <p style={{ margin: '0 0 10px', fontSize: '14px', fontWeight: 'bold' }}>Provide Proof of Ownership</p>
-                <textarea 
-                  value={proofText}
-                  onChange={e => setProofText(e.target.value)}
-                  placeholder="Describe unique scratches, a serial number, or password..."
-                  style={{ width: '100%', minHeight: '100px', padding: '12px', background: 'transparent', border: '1px solid var(--line)', outline: 'none' }}
-                />
-                <div style={{ display: 'flex', gap: '10px' }}>
-                  <Button 
-                    variant="solid" 
-                    onClick={async () => {
-                      setIsSubmitting(true);
-                      try {
-                        await api.createClaim({ report_id: id, proof_text: proofText });
-                        setChoice("mine");
-                      } catch (err) {
-                        alert("Failed to submit claim. You may already have a pending claim for this item.");
-                      } finally {
-                        setIsSubmitting(false);
-                      }
-                    }}
-                  >
-                    {isSubmitting ? "Submitting..." : "Submit Claim"}
-                  </Button>
-                  <Button onClick={() => setChoice(null)} variant="text">Cancel</Button>
+            ) : mode === 'claiming' ? (
+              <div className="b2-compare__form">
+                <div className="b2-field" data-invalid={proofMissing ? 'true' : undefined}>
+                  <label className="b2-field__label" htmlFor="claim-proof">
+                    Proof of ownership <span className="b2-field__hint">Required</span>
+                  </label>
+                  <textarea id="claim-proof" value={proofText}
+                            onChange={(e) => { setProofText(e.target.value); if (e.target.value.trim()) setProofMissing(false); }}
+                            placeholder="Describe something only the owner would know: a scratch, a sticker, the lock-screen photo, a serial number…" />
+                  {proofMissing && <span className="b2-field__error">Describe something only the owner would know.</span>}
+                </div>
+                {claimError && (
+                  <div className="b2-alert" role="alert">
+                    <div>
+                      <strong>{claimError.text}</strong>
+                      {claimError.needsLogin && <Link href="/login" className="b2-link" style={{ backgroundSize: '100% 1px', width: 'fit-content' }}>Log in, then submit again</Link>}
+                    </div>
+                  </div>
+                )}
+                <div className="b2-compare__actions">
+                  <B2Button onClick={submitClaim} disabled={submitting}
+                            icon={submitting ? <span className="b2-spinner" /> : undefined}>
+                    {submitting ? 'Submitting' : 'Submit claim'}
+                  </B2Button>
+                  <B2Button variant="ghost" onClick={() => { setMode('idle'); setClaimError(null); setProofMissing(false); }}>Cancel</B2Button>
                 </div>
               </div>
             ) : (
               <>
-                <p>Does this feel like a match?</p>
-                <div className="vote-buttons" style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                  <Button onClick={() => setChoice("claiming")} variant="solid">This might be mine</Button>
-                  <Button onClick={() => setChoice("not")} variant="outline">Not my item</Button>
+                <p className="b2-compare__question">Does this look like your item?</p>
+                <div className="b2-compare__actions">
+                  <B2Button onClick={() => setMode('claiming')}>{status ? 'Submit a new claim' : 'This might be mine'}</B2Button>
+                  <B2Button variant="ghost" onClick={() => setMode('not')}>Not my item</B2Button>
                 </div>
               </>
             )}
           </div>
+
+          <p className="b2-detail__fine"><ShieldCheck size={14} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 6 }} />
+            A claim is a request, not a handover. Staff verify ownership before anything is returned.</p>
         </div>
       </section>
-      <div className="compare-foot container-wide">
-        <button onClick={() => router.push(`/item/${id}`)}><ArrowLeft size={16} />Back to item</button>
-        <span><ShieldCheck size={15} />Your photo is only used for this comparison.</span>
-      </div>
     </div>
   );
 }

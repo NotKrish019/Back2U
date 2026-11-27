@@ -21,7 +21,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     console.log("AuthContext: useEffect running, initializing Firebase auth listener");
     try {
       const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
-        console.log("AuthContext: onAuthStateChanged fired! User:", currentUser);
+        // Never log the User object: it carries the ID token and the refresh token.
+        const signedIn = currentUser !== null;
+        console.log("AuthContext: auth state changed:", signedIn ? "signed in" : "signed out");
         setUser(currentUser);
         
         if (currentUser) {

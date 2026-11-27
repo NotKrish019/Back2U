@@ -59,6 +59,9 @@ export const apiErrorMessage = (raw: string): string => {
 };
 
 const getHeaders = async () => {
+  // On a fresh page load Firebase restores the saved session asynchronously; without waiting,
+  // the first requests go out anonymous (e.g. a finder or staff member gets the blurred photo).
+  await auth.authStateReady();
   const token = await auth.currentUser?.getIdToken();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -88,6 +91,14 @@ export interface ReportOut {
   finder_name?: string | null;
   /** The viewer's own lost report matched to this found report (used by the compare view). */
   viewer_lost_report_id?: string | null;
+}
+
+export interface ClaimOut {
+  claim_id: string;
+  report_id: string;
+  /** pending → approved | denied (staff decision) */
+  status: 'pending' | 'approved' | 'denied' | string;
+  proof_text: string;
 }
 
 export const api = {
@@ -138,7 +149,14 @@ export const api = {
     if (!res.ok) throw new Error(apiErrorMessage(await res.text()));
     return res.json();
   },
-  createClaim: async (data: { report_id: string, proof_text: string }) => {
+  /** The signed-in user's own claims (GET /claims only ever returns the caller's claims). */
+  getMyClaims: async (): Promise<ClaimOut[]> => {
+    const headers = await getHeaders();
+    const res = await fetch(`${API_BASE}/claims`, { method: 'GET', headers });
+    if (!res.ok) throw new Error(apiErrorMessage(await res.text()));
+    return res.json();
+  },
+  createClaim: async (data: { report_id: string, proof_text: string }): Promise<ClaimOut> => {
     const headers = await getHeaders();
     const res = await fetch(`${API_BASE}/claims`, {
       method: 'POST',

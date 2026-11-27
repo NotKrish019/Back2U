@@ -2,6 +2,7 @@
 
 import { Suspense, useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import Link from 'next/link';
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'framer-motion';
 import { AlertCircle, ArrowLeft, ArrowRight, ArrowUpRight, Maximize2, ShieldCheck, X } from 'lucide-react';
 import DatePicker from "react-datepicker";
@@ -282,10 +283,19 @@ function SearchFlowContent() {
                 <div className="b2-container">
                   <div className="b2-alert" role="alert">
                     <AlertCircle size={18} />
-                    <div>
-                      <b>The search didn&rsquo;t go through.</b>
-                      <span className="b2-num">{searchError.slice(0, 240)}</span>
-                    </div>
+                    {/not authenticated|invalid authentication|unauthori[sz]ed|\b401\b/i.test(searchError) ? (
+                      // Searching files a lost report (see executeSearchAndReport), which needs an account.
+                      <div>
+                        <b>Log in to search.</b>
+                        <span>A search also saves your lost report so staff and finders can match it, so you need to be signed in.</span>
+                        <Link href="/login" className="b2-link" style={{ backgroundSize: '100% 1px', width: 'fit-content' }}>Log in, then search again</Link>
+                      </div>
+                    ) : (
+                      <div>
+                        <b>The search didn&rsquo;t go through.</b>
+                        <span className="b2-num">{searchError.slice(0, 240)}</span>
+                      </div>
+                    )}
                   </div>
                 </div>
               )}

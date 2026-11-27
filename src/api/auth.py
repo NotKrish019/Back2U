@@ -29,7 +29,6 @@ except Exception as e:
 security = HTTPBearer()
 optional_security = HTTPBearer(auto_error=False)
 
-import jwt
 import re
 import threading
 import time
@@ -91,30 +90,26 @@ def prefetch_firebase_certs() -> None:
     threading.Thread(target=_run, daemon=True).start()
 
 def verify_token(credentials: HTTPAuthorizationCredentials = Depends(security)):
+    """Verified claims of a Firebase ID token, or 401.
+
+    Every environment (including ``development``) checks the signature, audience, issuer and
+    expiry. There is deliberately no "decode without verifying" fallback: it let anyone who could
+    reach the API forge a token for any user, staff included. Only the automated test suite
+    (``ENVIRONMENT=test``) accepts the fixed ``TEST_TOKEN_`` placeholders.
+    """
     token = credentials.credentials
     try:
         # For our integration testing without real Firebase
         if token.startswith("TEST_TOKEN_") and settings.ENVIRONMENT == "test":
             return {"uid": token.replace("TEST_TOKEN_", "TEST_UID_"), "email": "test@example.com"}
 
-        # If we have credentials, verify with Firebase
+        # With a service account, firebase-admin verifies the token.
         if os.getenv("GOOGLE_APPLICATION_CREDENTIALS"):
-            decoded_token = firebase_auth.verify_id_token(token)
-            return decoded_token
-        else:
-            project_id = os.getenv("FIREBASE_PROJECT_ID", "liveproject-12091")
-            if settings.ENVIRONMENT not in ["development", "test"]:
-                # No service account: still fully verify the ID token (signature against Google's
-                # public Firebase certs, audience, issuer, expiry). Needs only the project ID.
-                return _verify_firebase_id_token(token, project_id)
-            # Fallback for local development when GOOGLE_APPLICATION_CREDENTIALS is not set
-            # Decode without signature verification for local testing ONLY
-            decoded_token = jwt.decode(token, options={"verify_signature": False})
-            project_id = os.getenv("FIREBASE_PROJECT_ID", "liveproject-12091")
-            if decoded_token.get("aud") != project_id:
-                logger.warning(f"Token audience {decoded_token.get('aud')} does not match project {project_id}")
-            return decoded_token
-            
+            return firebase_auth.verify_id_token(token)
+        # Without one: signature against Google's public Firebase certs, audience, issuer and
+        # expiry. Needs only the project ID (not a secret).
+        project_id = os.getenv("FIREBASE_PROJECT_ID", "liveproject-12091")
+        return _verify_firebase_id_token(token, project_id)
     except Exception as e:
         logger.error(f"Firebase auth error: {e}")
         raise HTTPException(
