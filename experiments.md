@@ -61,6 +61,19 @@ Setup: Apple-silicon CPU, 8 cores, torch 2.14, transformers 5.17, batch size 1, 
 
 Grounding DINO accounted for about 2.4 s of the 2.5 s. The SigLIP2 image embedding (~0.10 s) is now computed once per query and reused for both the gate and retrieval.
 
+## Real app photos (app.db, 2026-11-23): scorer replaced
+
+Same HP laptop photographed in 3 sessions (bed, desk, desk with charger), plus 2 MacBook photos and 1 backpack.
+
+| Pair | old reranker (M4-C heavy) | new: SigLIP2 rotation-max + description fusion |
+|---|---:|---:|
+| found HP ↔ lost HP ("v logo, hp") | 0.33 | **0.88** candidate |
+| found HP ↔ lost HP (charger photo, "3 stickers") | 0.16 | **0.74** candidate |
+| lost HP ↔ found HP | 0.33 | **0.79** candidate |
+| lost MacBook ↔ found HP | **0.58** (ranked above the true item) | 0.11 reject |
+
+Diagnosis: the reranker needed M4-C ≥ 0.88 to reach 0.90, but cross-session photos of one object give M4-C 0.46–0.60, and M4-C ranked the MacBook higher. Image-only signals tried and rejected: detector crops, raw DINOv2, DINOv2 patch mutual-NN, SIFT+homography (none separated the true laptop from the MacBook). Image evidence identifies the *kind* of item; the description identifies the *item*. Settings: `configs/instance_score.json`, `configs/matching_thresholds.json` (auto-match 0.70, provisional). n = 7 photos: a sanity check, not a calibration.
+
 ## Campus
 
 **NOT COLLECTED.** Protocol, schema, consent form and evaluation script are ready: `docs/campus_validation/PROTOCOL.md` and `scripts/evaluation/campus_eval.py`. Running the script without photos prints `NOT_COLLECTED` and exits with code 2.

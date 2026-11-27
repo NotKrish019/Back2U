@@ -1,0 +1,44 @@
+{
+  "3.1": {
+    "file": "fig_3_1_project_structure.png",
+    "ok": true,
+    "note": "",
+    "at": "2026-11-23T22:11:14"
+  },
+  "3.2": {
+    "file": "fig_3_2_dependencies.png",
+    "ok": true,
+    "note": "",
+    "at": "2026-11-23T22:11:15"
+  },
+  "3.3": {
+    "file": "fig_3_3_env_examples.png",
+    "ok": true,
+    "note": "",
+    "at": "2026-11-23T22:11:15"
+  },
+  "4.2": {
+    "file": "fig_4_2_db_schema.png",
+    "ok": true,
+    "note": "",
+    "at": "2026-11-23T21:51:30"
+  },
+  "3.4": {
+    "file": "fig_3_4_services_running.png",
+    "ok": true,
+    "note": "",
+    "at": "2026-11-23T22:16:49"
+  },
+  "6.1": {
+    "file": "fig_6_1_tests_passing.png",
+    "ok": true,
+    "note": "\u001b[32m\u001b[32m\u001b[1m161 passed\u001b[0m, \u001b[33m11 skipped\u001b[0m\u001b[32m in 59.76s\u001b[0m\u001b[0m | \u001b[32m\u001b[32m\u001b[1m7 passed\u001b[0m, \u001b[33m1 skipped\u001b[0m\u001b[32m in 222.84s (0:03:42)\u001b[0m\u001b[0m",
+    "at": "2026-11-23T22:16:14"
+  },
+  "5.14": {
+    "file": "fig_5_14_staff_no_claims.png",
+    "ok": true,
+    "note": "",
+    "at": "2026-11-23T22:19:36"
+  }
+}

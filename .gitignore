@@ -63,3 +63,12 @@ reports/evaluation/phase2_runs/co3d_pilot/**/*.npy
 data/gallery.backup-*/
 data/gallery.rebuild-*/
 data/gallery.pre-rebuild-*/
+
+# screenshot automation: per-person Chrome profiles (signed-in sessions)
+scripts/screenshots/.profiles/
+logs/screenshots/
+
+# dated gallery backups / orphan quarantine and runtime logs
+data/gallery.bak-*/
+data/gallery_orphans_*/
+logs/
