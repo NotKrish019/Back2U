@@ -6,10 +6,13 @@ never carry the original found photo. They carry a server-side blurred, downscal
 derivative instead — the blur is baked into the pixels, so removing a CSS filter or opening
 the data URL directly reveals nothing more.
 
-Who may see the original (existing product policy, unchanged):
+Who may see the original:
 - the reporter who filed the found report (owner),
 - staff (``is_admin == "true"``),
-- a user whose claim on that found report has been approved.
+- a user whose claim on that found report has been approved,
+- the owner of a lost report that has a pending/accepted CandidateMatch to that found report
+  (they need the real photo to compare; matches are high-confidence or deliberately created).
+The finder's contact email is shared with the same matched owners, approved claimants and staff.
 
 Lost-report photos are published by their owner to help finders and are returned unchanged.
 
@@ -81,6 +84,36 @@ def blurred_reference(ref: Optional[str]) -> Optional[str]:
     return result
 
 
+MATCH_SHARING_STATUSES = ("pending", "accepted")
+
+
+def viewer_match(report: models.Report, viewer: Optional[models.User], db=None) -> Optional[models.CandidateMatch]:
+    """The candidate match linking one of ``viewer``'s lost reports to this found report, if any.
+
+    Matches only exist for high-confidence auto-matches or matches created deliberately (staff /
+    demo), so being "matched" is a much narrower group than "anyone who searched".
+    """
+    if report.report_type != "found" or viewer is None:
+        return None
+    if db is None:
+        candidates = [m for m in report.found_matches if m.status in MATCH_SHARING_STATUSES]
+    else:
+        candidates = db.query(models.CandidateMatch).filter(
+            models.CandidateMatch.found_report_id == report.report_id,
+            models.CandidateMatch.status.in_(MATCH_SHARING_STATUSES)).all()
+    for m in candidates:
+        lost = m.lost_report
+        if lost is not None and lost.user_id == viewer.id and lost.report_type == "lost":
+            return m
+    return None
+
+
+def _has_approved_claim(report: models.Report, viewer: models.User, db=None) -> bool:
+    claims = report.claims if db is None else db.query(models.Claim).filter(
+        models.Claim.report_id == report.report_id).all()
+    return any(c.claimer_user_id == viewer.id and c.status == "approved" for c in claims)
+
+
 def can_view_original(report: models.Report, viewer: Optional[models.User], db=None) -> bool:
     if report.report_type != "found":
         return True
@@ -88,9 +121,28 @@ def can_view_original(report: models.Report, viewer: Optional[models.User], db=N
         return False
     if viewer.is_admin == "true" or (report.user_id and report.user_id == viewer.id):
         return True
-    claims = report.claims if db is None else db.query(models.Claim).filter(
-        models.Claim.report_id == report.report_id).all()
-    return any(c.claimer_user_id == viewer.id and c.status == "approved" for c in claims)
+    # the owner of a lost report the system matched to this item compares against the real photo
+    if viewer_match(report, viewer, db) is not None:
+        return True
+    return _has_approved_claim(report, viewer, db)
+
+
+def finder_contact(report: models.Report, viewer: Optional[models.User], db=None) -> Optional[dict]:
+    """The finder's email/name, shared only with matched lost owners, approved claimants and staff.
+
+    Never shared with anonymous viewers or plain searchers (that would let anyone harvest finder
+    emails by uploading random photos), and not echoed back to the finder themselves.
+    """
+    if report.report_type != "found" or viewer is None or not report.user_id or report.user_id == viewer.id:
+        return None
+    allowed = (viewer.is_admin == "true" or viewer_match(report, viewer, db) is not None
+               or _has_approved_claim(report, viewer, db))
+    if not allowed:
+        return None
+    finder = report.owner if db is None else db.query(models.User).filter(models.User.id == report.user_id).first()
+    if finder is None or not finder.email:
+        return None
+    return {"email": finder.email, "name": finder.display_name}
 
 
 def image_for_viewer(report: models.Report, viewer: Optional[models.User], db=None) -> tuple[Optional[str], bool]:

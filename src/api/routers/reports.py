@@ -9,7 +9,8 @@ from src.categories import normalize_category
 from src.api.services.retrieval_service import to_browser_image
 from src.api.schemas import RetrievalQuery
 from src.api.auth import get_optional_user
-from src.api.services.privacy import image_for_viewer
+from src.api.services.privacy import finder_contact, image_for_viewer, viewer_match
+from src.api.services.report_cleanup import purge_report
 import logging
 
 log = logging.getLogger(__name__)
@@ -20,6 +21,12 @@ def _public_report(report: models.Report, viewer, db: Session) -> schemas.Report
     """ReportOut with the found-photo privacy rule applied for this viewer."""
     out = schemas.ReportOut.model_validate(report)
     out.image_reference, out.image_blurred = image_for_viewer(report, viewer, db)
+    contact = finder_contact(report, viewer, db)
+    if contact:
+        out.finder_email, out.finder_name = contact["email"], contact["name"]
+    match = viewer_match(report, viewer, db)
+    if match:
+        out.viewer_lost_report_id = match.lost_report_id
     return out
 
 
@@ -228,8 +235,9 @@ def delete_report(
             retrieval_service.remove_report(report.item_instance_id)
         except Exception:
             log.exception("Failed to remove %s from gallery store", report.item_instance_id)
-        
-    db.delete(report)
+
+    # hard delete: the report plus its matches, claims, embeddings and unused item instance
+    purge_report(db, report)
     db.commit()
     return None
 
@@ -262,22 +270,11 @@ def get_report_matches(
                         "description": fr.description,
                         "location": fr.location,
                         "image_reference": image_for_viewer(fr, current_user, db)[0],
-                        "created_at": fr.created_at
+                        "created_at": fr.created_at,
+                        "finder_email": (finder_contact(fr, current_user, db) or {}).get("email"),
                     }
                 })
-            else:
-                results.append({
-                    "match_id": m.match_id,
-                    "similarity_score": m.similarity_score,
-                    "report": {
-                        "report_id": "deleted",
-                        "item_category": "Deleted Report",
-                        "description": "This report has been deleted by the owner.",
-                        "location": "Unknown",
-                        "image_reference": None,
-                        "created_at": m.created_at
-                    }
-                })
+            # a match whose found report no longer exists is never shown
         return results
     else:
         matches = db.query(models.CandidateMatch).filter(models.CandidateMatch.found_report_id == report_id, models.CandidateMatch.status == "pending").all()
@@ -298,17 +295,5 @@ def get_report_matches(
                         "created_at": lr.created_at
                     }
                 })
-            else:
-                results.append({
-                    "match_id": m.match_id,
-                    "similarity_score": m.similarity_score,
-                    "report": {
-                        "report_id": "deleted",
-                        "item_category": "Deleted Report",
-                        "description": "This report has been deleted by the owner.",
-                        "location": "Unknown",
-                        "image_reference": None,
-                        "created_at": m.created_at
-                    }
-                })
+            # a match whose lost report no longer exists is never shown
         return results

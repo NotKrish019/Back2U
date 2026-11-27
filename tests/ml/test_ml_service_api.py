@@ -112,7 +112,8 @@ def test_gallery_survives_ml_service_restart(svc, monkeypatch):
         assert client2.get("/api/items").json()["item_ids"] == sorted(imgs)
         top = client2.post("/api/search", files=_upload(imgs["item_1"])).json()["results"][0]
         assert top["item_instance_id"] == "item_1"
-        assert top["similarity_score"] == pytest.approx(1.0, abs=1e-4)
+        # identical photo: SigLIP cosine 1.0 -> top of the instance-score curve (configs/instance_score.json)
+        assert top["similarity_score"] >= 0.95 and top["decision"] == "candidate"
 
 
 def test_text_only_search_returns_review_matches(svc):

@@ -30,6 +30,65 @@ security = HTTPBearer()
 optional_security = HTTPBearer(auto_error=False)
 
 import jwt
+import re
+import threading
+import time
+
+import requests as _http
+from google.auth import jwt as google_jwt
+
+# Google's public keys for Firebase ID tokens. Fetched once and cached for as long as Google's
+# Cache-Control allows (hours), with a short timeout. Fetching them on every request made each
+# authenticated call wait on the network, and a flaky connection left pages (e.g. My Reports)
+# stuck for up to two minutes.
+_FIREBASE_CERTS_URL = "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com"
+_CERT_FETCH_TIMEOUT_S = 5
+_certs: dict = {}
+_certs_expire_at = 0.0
+_certs_lock = threading.Lock()
+
+
+def _firebase_certs() -> dict:
+    """Cached public certs; refreshed when expired. Falls back to the last good copy on failure."""
+    global _certs, _certs_expire_at
+    if _certs and time.time() < _certs_expire_at:
+        return _certs
+    with _certs_lock:
+        if _certs and time.time() < _certs_expire_at:
+            return _certs
+        try:
+            resp = _http.get(_FIREBASE_CERTS_URL, timeout=_CERT_FETCH_TIMEOUT_S)
+            resp.raise_for_status()
+            m = re.search(r"max-age=(\d+)", resp.headers.get("Cache-Control", ""))
+            _certs = resp.json()
+            _certs_expire_at = time.time() + (int(m.group(1)) if m else 3600)
+        except Exception as e:
+            if not _certs:
+                raise
+            # keep using the previous keys; retry in a minute instead of on every request
+            logger.warning("Refreshing Firebase certs failed (%s); using cached keys", e)
+            _certs_expire_at = time.time() + 60
+        return _certs
+
+
+def _verify_firebase_id_token(token: str, project_id: str) -> dict:
+    """Signature (Google's keys), audience, issuer and expiry checks for a Firebase ID token."""
+    claims = google_jwt.decode(token, certs=_firebase_certs(), audience=project_id, clock_skew_in_seconds=10)
+    if claims.get("iss") != f"https://securetoken.google.com/{project_id}":
+        raise ValueError("wrong token issuer")
+    if not claims.get("sub"):
+        raise ValueError("token has no subject")
+    return claims
+
+
+def prefetch_firebase_certs() -> None:
+    """Warm the cert cache in the background at startup so the first login isn't slow."""
+    def _run():
+        try:
+            _firebase_certs()
+        except Exception as e:
+            logger.warning("Could not prefetch Firebase certs (will retry on first login): %s", e)
+    threading.Thread(target=_run, daemon=True).start()
 
 def verify_token(credentials: HTTPAuthorizationCredentials = Depends(security)):
     token = credentials.credentials
@@ -43,9 +102,12 @@ def verify_token(credentials: HTTPAuthorizationCredentials = Depends(security)):
             decoded_token = firebase_auth.verify_id_token(token)
             return decoded_token
         else:
-            # Fallback for local development when GOOGLE_APPLICATION_CREDENTIALS is not set
+            project_id = os.getenv("FIREBASE_PROJECT_ID", "liveproject-12091")
             if settings.ENVIRONMENT not in ["development", "test"]:
-                raise HTTPException(status_code=500, detail="Server misconfigured: missing Firebase credentials")
+                # No service account: still fully verify the ID token (signature against Google's
+                # public Firebase certs, audience, issuer, expiry). Needs only the project ID.
+                return _verify_firebase_id_token(token, project_id)
+            # Fallback for local development when GOOGLE_APPLICATION_CREDENTIALS is not set
             # Decode without signature verification for local testing ONLY
             decoded_token = jwt.decode(token, options={"verify_signature": False})
             project_id = os.getenv("FIREBASE_PROJECT_ID", "liveproject-12091")

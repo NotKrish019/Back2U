@@ -161,7 +161,8 @@ def test_full_image_policy_skips_detector_entirely(tmp_path, photo):
     assert res["crop"]["reason"] == "full_image_policy_detector_skipped"
     assert res["timings"]["detector_s"] == 0.0
     # the full-image SigLIP embedding is computed once and reused for gate + retrieval
-    assert len(fake.siglip_image_inputs) == 2  # 1 gallery add + 1 query
+    # 1 gallery add + 1 query + 3 rotated query views (90/180/270, rotation-robust matching)
+    assert len(fake.siglip_image_inputs) == 5
 
 
 def test_detector_mode_always_restores_detection(tmp_path, photo, monkeypatch):

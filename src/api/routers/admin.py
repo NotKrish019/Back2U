@@ -12,11 +12,17 @@ router = APIRouter(prefix="/admin", tags=["admin"])
 class StatusUpdate(BaseModel):
     status: str
 
+def _live_matches(db: Session):
+    """Candidate matches whose lost and found reports both still exist (never show deleted ones)."""
+    return db.query(models.CandidateMatch).filter(
+        models.CandidateMatch.lost_report.has(), models.CandidateMatch.found_report.has()
+    )
+
 @router.get("/overview")
 def get_overview(db: Session = Depends(get_db), current_admin: models.User = Depends(get_admin_user)):
     pending_claims = db.query(models.Claim).filter(models.Claim.status == "pending").count()
-    pending_matches = db.query(models.CandidateMatch).filter(models.CandidateMatch.status == "pending").count()
-    uncertain_matches = db.query(models.CandidateMatch).filter(models.CandidateMatch.similarity_score < 0.8).filter(models.CandidateMatch.status == "pending").count()
+    pending_matches = _live_matches(db).filter(models.CandidateMatch.status == "pending").count()
+    uncertain_matches = _live_matches(db).filter(models.CandidateMatch.similarity_score < 0.8).filter(models.CandidateMatch.status == "pending").count()
     recently_found = db.query(models.Report).filter(models.Report.report_type == "found").filter(models.Report.status == "open").count()
     returned_items = db.query(models.ItemInstance).filter(models.ItemInstance.resolved_at != None).count()
     open_lost_reports = db.query(models.Report).filter(models.Report.report_type == "lost").filter(models.Report.status == "open").count()
@@ -108,7 +114,7 @@ def update_claim(claim_id: str, update: StatusUpdate, db: Session = Depends(get_
 
 @router.get("/candidates")
 def get_candidates(status: Optional[str] = None, uncertain: bool = False, db: Session = Depends(get_db), current_admin: models.User = Depends(get_admin_user)):
-    q = db.query(models.CandidateMatch)
+    q = _live_matches(db)
     if status:
         q = q.filter(models.CandidateMatch.status == status)
     if uncertain:

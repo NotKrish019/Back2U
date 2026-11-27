@@ -15,6 +15,8 @@ def get_current_user_profile(current_user: models.User = Depends(get_current_use
         "firebase_uid": current_user.firebase_uid,
         "email": current_user.email,
         "display_name": current_user.display_name,
+        # the staff area (frontend AuthContext) decides whether to show the dashboard from this
+        "is_admin": current_user.is_admin,
         "created_at": current_user.created_at
     }
 

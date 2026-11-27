@@ -21,7 +21,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
-from PIL import Image
+from PIL import Image, ImageOps
 
 try:  # iPhone photos arrive as HEIC/HEIF; Pillow needs this plugin to decode them.
     from pillow_heif import register_heif_opener
@@ -53,6 +53,23 @@ REJECT_PROB = 0.15
 
 MAX_IMAGE_PIXELS = 40_000_000
 
+def load_instance_score_config() -> dict:
+    """Image scorer settings (configs/instance_score.json). Missing file -> old reranker."""
+    path = Path(__file__).resolve().parents[1] / "configs" / "instance_score.json"
+    try:
+        cfg = json.loads(path.read_text())
+    except Exception:
+        return {"scorer": "reranker"}
+    cfg["scorer"] = os.environ.get("ML_SCORER", cfg.get("scorer", "siglip_rotation"))
+    return cfg
+
+
+def siglip_image_prob(s_sim: float, cfg: dict) -> float:
+    """Map a SigLIP2 image cosine to P(same item) with the provisional logistic in the config."""
+    img = cfg.get("image", {})
+    z = float(img.get("slope", 25.0)) * (float(s_sim) - float(img.get("center", 0.86)))
+    return float(1.0 / (1.0 + np.exp(-z)))
+
 
 def _l2(v: torch.Tensor) -> torch.Tensor:
     return v / v.norm(p=2, dim=-1)
@@ -67,6 +84,8 @@ def open_image_bytes(data: bytes) -> Image.Image:
         if img.size[0] * img.size[1] > MAX_IMAGE_PIXELS:
             raise ValueError(f"image too large: {img.size}")
         fmt = (img.format or "JPEG").upper()
+        # Phone photos store their rotation in EXIF; without this they are embedded sideways.
+        img = ImageOps.exif_transpose(img)
         return img.convert("RGB"), fmt
     except ValueError:
         raise
@@ -233,6 +252,7 @@ class FinalInferencePipeline:
         else:
             self.idx_to_cat = self.models.idx_to_cat
         self.reranker = self.models.reranker
+        self.score_cfg = load_instance_score_config()
         # Production defaults: full image retrieval and SigLIP2 primary ranking
         self.crop_policy = crop_policy or os.environ.get("ML_CROP_POLICY", "full_image")
         self.retrieval_mode = retrieval_mode or os.environ.get("ML_RETRIEVAL_MODE", "siglip")
@@ -356,12 +376,27 @@ class FinalInferencePipeline:
         else:
             siglip_emb = self.models.embed_siglip_image(crop_img)
 
+        use_rotation = self.score_cfg.get("scorer") == "siglip_rotation"
+        # The same object is often photographed turned round (a laptop lid upside down, a
+        # wallet sideways). SigLIP2 is not rotation invariant, so the query is also embedded
+        # rotated and each gallery item keeps its best rotation.
+        query_sigs = [siglip_emb]
+        if use_rotation:
+            t0 = _t.perf_counter()
+            for angle in self.score_cfg.get("image", {}).get("rotations", [0, 90, 180, 270]):
+                if angle % 360:
+                    query_sigs.append(self.models.embed_siglip_image(crop_img.rotate(angle, expand=True)))
+            timings["rotation_s"] = round(_t.perf_counter() - t0, 4)
+
         # Primary retrieval: SigLIP2 baseline by default, or M4-C visual
         t0 = _t.perf_counter()
-        if self.retrieval_mode == "siglip":
-            sims, indices = self.store.search_siglip(siglip_emb, top_k * 2, allowed_ids=allowed_ids)
+        if self.retrieval_mode == "siglip" or use_rotation:
+            indices = []
+            for q in query_sigs:
+                _, idx = self.store.search_siglip(q, top_k * 2, allowed_ids=allowed_ids)
+                indices.extend(i for i in idx if i >= 0 and i not in indices)
         else:
-            sims, indices = self.store.search(visual_emb, top_k * 2, allowed_ids=allowed_ids)
+            _, indices = self.store.search(visual_emb, top_k * 2, allowed_ids=allowed_ids)
         timings["search_s"] = round(_t.perf_counter() - t0, 4)
 
         if not indices:
@@ -370,18 +405,29 @@ class FinalInferencePipeline:
         t_emb = self.models.embed_siglip_text(text_query, pil_img) if text_query else None
 
         candidates = []
-        for sim_val, idx in zip(sims, indices):
+        dec_cfg = self.score_cfg.get("decision", {})
+        candidate_min = float(dec_cfg.get("candidate_min", CANDIDATE_PROB))
+        reject_below = float(dec_cfg.get("reject_below", REJECT_PROB))
+        for idx in indices:
             if idx < 0:
                 continue
             g = self.store.entries[idx]
-            s_sim = float(np.dot(siglip_emb, self.store.siglip[idx]))
+            s_sim = max(float(np.dot(q, self.store.siglip[idx])) for q in query_sigs)
             v_sim = float(np.dot(visual_emb, self.store.visual[idx]))
-            primary_sim = s_sim if self.retrieval_mode == "siglip" else v_sim
+            primary_sim = s_sim if (self.retrieval_mode == "siglip" or use_rotation) else v_sim
             t_sim = float(np.dot(t_emb, self.store.siglip[idx])) if t_emb is not None else 0.0
             text_missing = 1.0 if t_emb is None else 0.0
             decision = "review"
             prob = float(primary_sim)
-            if self.reranker is not None:
+            if use_rotation:
+                # M4-C is left out on purpose: across real photo sessions it ranked a different
+                # laptop above the true one (see configs/instance_score.json).
+                prob = siglip_image_prob(s_sim, self.score_cfg)
+                if prob >= candidate_min:
+                    decision = "candidate"
+                elif prob < reject_below:
+                    decision = "reject"
+            elif self.reranker is not None:
                 try:
                     prob = float(self.reranker.predict_proba([[s_sim, v_sim, t_sim, text_missing]])[0][1])
                 except Exception:

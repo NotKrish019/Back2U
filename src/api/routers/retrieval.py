@@ -6,8 +6,8 @@ from typing import Optional
 from src.api.schemas import RetrievalQuery, RetrievalResult, RetrievalResultItem
 from src.api.services.retrieval_service import (QueryRejected, RetrievalService, MockRetrievalService,
                                                 RealRetrievalService)
-from src.api.services import matching
-from src.api.services.privacy import image_for_viewer
+from src.api.services import description_match, matching
+from src.api.services.privacy import finder_contact, image_for_viewer
 from src.api.database import get_db
 from src.api.auth import get_optional_user
 from src.api.models import User
@@ -92,18 +92,32 @@ def run_search(query: RetrievalQuery, service: RetrievalService, db: Session,
                     "(laptops, phones, wallets, earphones, headphones, keys, books). "
                     "Please file a report with a description so staff can help.")
 
+    perception_decision = (ml_result.perception or {}).get("decision")
+    fuse_desc = description_match.fusion_enabled()
     enriched = []
     for item in ml_result.results:
         report = targets.get(item.item_instance_id)
         # Defence in depth: re-check against the live DB row, never trust the ML side alone.
         if not matching.is_eligible_target(report, query.query_type, query.exclude_report_id):
             continue
+        # The image models recognise the kind of item; the descriptions identify the item.
+        desc = description_match.compare(query.text, report.description) if fuse_desc else None
+        score = description_match.fuse(item.similarity_score, desc)
+        decision = (description_match.decide(score, item.decision, perception_decision,
+                                             query_mode=ml_result.mode)
+                    if desc is not None else item.decision)
         image_ref, blurred = image_for_viewer(report, viewer, db)
+        contact = finder_contact(report, viewer, db) or {}
         enriched.append(RetrievalResultItem(
+            finder_email=contact.get("email"),
+            finder_name=contact.get("name"),
             item_instance_id=item.item_instance_id,
-            similarity_score=item.similarity_score,
+            similarity_score=score,
+            image_score=item.similarity_score,
+            description_score=desc.score if desc else None,
+            match_evidence=desc.shared if desc else None,
             rank=len(enriched) + 1,
-            decision=item.decision,
+            decision=decision,
             visual_score=item.visual_score,
             text_score=item.text_score,
             report_id=report.report_id,
@@ -114,6 +128,10 @@ def run_search(query: RetrievalQuery, service: RetrievalService, db: Session,
             image_blurred=blurred,
             status=report.status,
         ))
+
+    enriched.sort(key=lambda r: r.similarity_score, reverse=True)
+    for i, r in enumerate(enriched):
+        r.rank = i + 1
 
     return RetrievalResult(model_version=ml_result.model_version, results=enriched,
                            status=ml_result.status or "OK", mode=ml_result.mode,

@@ -408,14 +408,18 @@ def test_lost_photos_are_not_blurred(stack):
     assert out["image_reference"] == img and out["image_blurred"] is False
 
 
-def test_matches_endpoint_blurs_found_photo_for_lost_owner(stack):
+def test_matches_endpoint_shows_matched_lost_owner_the_original_and_finder_email(stack):
+    # Policy: the owner of a *matched* lost report compares against the real photo and can
+    # contact the finder. Unmatched viewers still get the blur (tests/api/test_match_sharing.py).
     same = make_image((400, 300), seed=271)
     found = _create(stack, "found", _data_url(img=same))
     lost = _create(stack, "lost", _data_url(img=same), user="pr_owner")
     stack["actor"].as_("pr_owner")
     rows = stack["api"].get(f"{API}/reports/{lost['report_id']}/matches").json()
     row = next(r for r in rows if r["report"]["report_id"] == found["report_id"])
-    assert row["report"]["image_reference"].startswith(BLUR_PREFIX + "data:image/jpeg")
+    assert row["report"]["image_reference"].startswith("data:image")
+    assert not row["report"]["image_reference"].startswith(BLUR_PREFIX)
+    assert row["report"]["finder_email"]
 
 
 # ----------------------------------------------------------------------------- M8 workflow

@@ -31,7 +31,9 @@ def _pipe(tmp_path):
     fake = FakeModels()
     fake.reranker = CosineReranker()
     fake.gate_label = "book"
-    return FinalInferencePipeline(models=fake, store_dir=tmp_path / "g")
+    pipe = FinalInferencePipeline(models=fake, store_dir=tmp_path / "g")
+    pipe.score_cfg = {"scorer": "reranker"}  # these tests check the evaluation bookkeeping, not the scorer
+    return pipe
 
 
 def test_discover_requires_consent_and_both_roles(tmp_path):

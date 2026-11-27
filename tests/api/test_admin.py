@@ -43,3 +43,15 @@ def test_admin_unauthorized():
     response = client.get("/api/v1/admin/overview")
     assert response.status_code == 403
     app.dependency_overrides.pop(get_current_user, None)
+
+
+def test_users_me_reports_admin_flag_for_the_staff_area():
+    """The frontend shows the staff dashboard only when /users/me says is_admin == "true"."""
+    for flag in ("true", "false"):
+        user = MockUser(is_admin=flag)
+        user.email, user.display_name, user.created_at = "staff@example.com", "Staff", None
+        app.dependency_overrides[get_current_user] = lambda u=user: u
+        response = client.get("/api/v1/users/me")
+        assert response.status_code == 200
+        assert response.json()["is_admin"] == flag
+    app.dependency_overrides.pop(get_current_user, None)
